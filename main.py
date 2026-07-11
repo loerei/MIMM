@@ -46,7 +46,406 @@ from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from lib.download_tab import FileSelectionDialog, DownloadProgressDialog
 import re
 from lib.one_click_dialog import OneClickInstallDialog
+from lib.download_manager_panel import DownloadManagerPanel
 from collections import OrderedDict
+
+class ExtractionThread(QThread):
+    finished = pyqtSignal(bool, str)
+
+    def __init__(self, archive_path, dest_path, parent=None):
+        super().__init__(parent)
+        self.archive_path = archive_path
+        self.dest_path = dest_path
+
+    def run(self):
+        try:
+            import patoolib
+            import shutil
+            import os
+            
+            if os.path.exists(self.dest_path):
+                shutil.rmtree(self.dest_path)
+            os.makedirs(self.dest_path, exist_ok=True)
+            
+            patoolib.extract_archive(self.archive_path, outdir=self.dest_path)
+            
+            extracted_contents = os.listdir(self.dest_path)
+            if len(extracted_contents) == 1:
+                sub_path = os.path.join(self.dest_path, extracted_contents[0])
+                if os.path.isdir(sub_path):
+                    for item in os.listdir(sub_path):
+                        shutil.move(os.path.join(sub_path, item), os.path.join(self.dest_path, item))
+                    os.rmdir(sub_path)
+                    
+            self.finished.emit(True, "")
+        except Exception as e:
+            self.finished.emit(False, str(e))
+
+class DownloadThread(QThread):
+    progress_updated = pyqtSignal(int)
+    download_finished = pyqtSignal(bool, str)
+
+    def __init__(self, download_url, temp_file_path=None, part_paths=None, parent=None):
+        super().__init__(parent)
+        self.download_url = download_url
+        self.temp_file_path = temp_file_path
+        self.part_paths = part_paths
+        self._is_paused = False
+        self._is_cancelled = False
+        self.is_success = False
+        import threading
+        self.lock = threading.Lock()
+        self.last_emitted_percent = -1
+
+    def pause(self):
+        self._is_paused = True
+
+    def cancel(self):
+        self._is_cancelled = True
+
+    def run(self):
+        import requests
+        import tempfile
+        import shutil
+        from concurrent.futures import ThreadPoolExecutor
+
+        try:
+            if not self.temp_file_path:
+                with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_file:
+                    self.temp_file_path = tmp_file.name
+            
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
+            head_response = requests.head(self.download_url, headers=headers, allow_redirects=True, timeout=15)
+            
+            url = head_response.url
+            accept_ranges = head_response.headers.get("Accept-Ranges") == "bytes"
+            content_length = head_response.headers.get("Content-Length")
+            
+            if accept_ranges and content_length:
+                total_bytes = int(content_length)
+                num_threads = 4
+                part_size = total_bytes // num_threads
+                ranges = []
+                
+                for i in range(num_threads):
+                    start = i * part_size
+                    end = (start + part_size - 1) if i < num_threads - 1 else total_bytes - 1
+                    ranges.append((start, end))
+                
+                if not self.part_paths:
+                    part_files = [tempfile.NamedTemporaryFile(delete=False, suffix=f'.part{i}') for i in range(num_threads)]
+                    self.part_paths = [pf.name for pf in part_files]
+                    for pf in part_files:
+                        pf.close()
+                
+                downloaded_bytes = [0] * num_threads
+                for i in range(num_threads):
+                    if os.path.exists(self.part_paths[i]):
+                        downloaded_bytes[i] = os.path.getsize(self.part_paths[i])
+                
+                def download_part(idx):
+                    start, end = ranges[idx]
+                    current_offset = downloaded_bytes[idx]
+                    
+                    if start + current_offset > end:
+                        return
+                    
+                    part_headers = {
+                        "User-Agent": headers["User-Agent"],
+                        "Range": f"bytes={start + current_offset}-{end}"
+                    }
+                    mode = 'ab' if current_offset > 0 else 'wb'
+                    
+                    with requests.get(url, headers=part_headers, stream=True, timeout=30) as r:
+                        r.raise_for_status()
+                        if current_offset > 0 and r.status_code != 206:
+                            current_offset = 0
+                            mode = 'wb'
+                        with open(self.part_paths[idx], mode) as f:
+                            for chunk in r.iter_content(chunk_size=16384):
+                                if self._is_paused or self._is_cancelled:
+                                    break
+                                if chunk:
+                                    f.write(chunk)
+                                    downloaded_bytes[idx] += len(chunk)
+                                    total_downloaded = sum(downloaded_bytes)
+                                    percent = int((total_downloaded / total_bytes) * 100)
+                                    with self.lock:
+                                        if percent > self.last_emitted_percent:
+                                            self.last_emitted_percent = percent
+                                            self.progress_updated.emit(percent)
+                
+                with ThreadPoolExecutor(max_workers=num_threads) as executor:
+                    list(executor.map(download_part, range(num_threads)))
+                
+                if self._is_paused or self._is_cancelled:
+                    if self._is_cancelled:
+                        # Clean up part files
+                        for path in self.part_paths:
+                            try: os.remove(path)
+                            except Exception: pass
+                        try: os.remove(self.temp_file_path)
+                        except Exception: pass
+                        self.temp_file_path = None
+                        self.part_paths = None
+                    self.is_success = False
+                else:
+                    # Merge parts into the main temp file
+                    with open(self.temp_file_path, 'wb') as outfile:
+                        for path in self.part_paths:
+                            with open(path, 'rb') as infile:
+                                shutil.copyfileobj(infile, outfile)
+                            try:
+                                os.remove(path)
+                            except Exception:
+                                pass
+                    self.is_success = True
+            else:
+                # Single-threaded fallback
+                current_offset = 0
+                if os.path.exists(self.temp_file_path):
+                    current_offset = os.path.getsize(self.temp_file_path)
+                
+                req_headers = dict(headers)
+                if current_offset > 0:
+                    req_headers["Range"] = f"bytes={current_offset}-"
+                
+                response = requests.get(url, headers=req_headers, stream=True, timeout=30)
+                response.raise_for_status()
+                
+                if current_offset > 0 and response.status_code != 206:
+                    current_offset = 0
+                
+                total_bytes = int(response.headers.get("Content-Length", 0)) + current_offset
+                mode = 'ab' if current_offset > 0 else 'wb'
+                total_downloaded = current_offset
+                with open(self.temp_file_path, mode) as f:
+                    for chunk in response.iter_content(chunk_size=65536):
+                        if self._is_paused or self._is_cancelled:
+                            break
+                        if chunk:
+                            f.write(chunk)
+                            total_downloaded += len(chunk)
+                            if total_bytes > 0:
+                                percent = int((total_downloaded / total_bytes) * 100)
+                                with self.lock:
+                                    if percent > self.last_emitted_percent:
+                                        self.last_emitted_percent = percent
+                                        self.progress_updated.emit(percent)
+                
+                if self._is_paused or self._is_cancelled:
+                    if self._is_cancelled:
+                        try: os.remove(self.temp_file_path)
+                        except Exception: pass
+                        self.temp_file_path = None
+                    self.is_success = False
+                else:
+                    self.is_success = True
+
+        except Exception as e:
+            print(f"Download thread error: {e}")
+            if self.temp_file_path and os.path.exists(self.temp_file_path):
+                try:
+                    os.remove(self.temp_file_path)
+                except Exception:
+                    pass
+                self.temp_file_path = None
+            self.is_success = False
+        
+        self.download_finished.emit(self.is_success, self.temp_file_path or "")
+
+from PyQt6.QtCore import QObject
+
+class DownloadJob:
+    def __init__(self, mod_id, name, download_url, profile_name, mod_data, file_data, is_upgrade=False):
+        self.mod_id = mod_id
+        self.name = name
+        self.download_url = download_url
+        self.profile_name = profile_name
+        self.mod_data = mod_data
+        self.file_data = file_data
+        self.is_upgrade = is_upgrade
+        
+        self.status = "Queued" # Queued, Downloading, Paused, Merging, Completed, Failed
+        self.percent = 0
+        self.thread = None
+        self.temp_file_path = None
+        self.part_paths = None
+        self._is_paused = False
+
+class DownloadQueueManager(QObject):
+    job_state_changed = pyqtSignal(str, str, int) # mod_id, status, percent
+    queue_reordered = pyqtSignal()
+
+    def __init__(self, manager):
+        super().__init__(manager)
+        self.manager = manager
+        self.queue = [] # List of DownloadJob
+        self.panel = None # To be initialized in ModManager
+
+    def add_job(self, download_url, name, profile_name, mod_data, file_data, is_upgrade=False) -> str:
+        for job in self.queue:
+            if job.download_url == download_url:
+                return job.mod_id
+        
+        import hashlib
+        mod_id = hashlib.md5(download_url.encode('utf-8')).hexdigest()
+        
+        job = DownloadJob(mod_id, name, download_url, profile_name, mod_data, file_data, is_upgrade)
+        self.queue.append(job)
+        
+        if self.panel:
+            self.panel.add_job_ui(mod_id, name)
+            
+        self.job_state_changed.emit(mod_id, "Queued", 0)
+        self.process_queue()
+        return mod_id
+
+    def process_queue(self):
+        active_count = sum(1 for j in self.queue if j.status == "Downloading")
+        if active_count >= 2:
+            return
+            
+        for job in self.queue:
+            if job.status == "Queued":
+                self.start_job(job)
+                active_count += 1
+                if active_count >= 2:
+                    break
+
+    def start_job(self, job):
+        job.status = "Downloading"
+        self.job_state_changed.emit(job.mod_id, "Downloading", job.percent)
+        if self.panel:
+            self.panel.update_job_status(job.mod_id, "Downloading")
+            
+        thread = DownloadThread(job.download_url, job.temp_file_path, job.part_paths, self)
+        job.thread = thread
+        
+        # Connect signals
+        thread.progress_updated.connect(lambda p: self.on_job_progress(job.mod_id, p))
+        thread.download_finished.connect(lambda s, path: self.on_job_finished(job.mod_id, s, path))
+        
+        thread.start()
+
+    def on_job_progress(self, mod_id, percent):
+        for job in self.queue:
+            if job.mod_id == mod_id:
+                job.percent = percent
+                self.job_state_changed.emit(mod_id, "Downloading", percent)
+                if self.panel:
+                    self.panel.update_job_progress(mod_id, percent)
+                break
+
+    def on_job_finished(self, mod_id, success, temp_file_path):
+        job_to_remove = None
+        for job in self.queue:
+            if job.mod_id == mod_id:
+                job.temp_file_path = temp_file_path
+                if job.thread:
+                    job.part_paths = job.thread.part_paths
+                    job.thread = None
+                
+                if success:
+                    job.status = "Completed"
+                    self.job_state_changed.emit(mod_id, "Completed", 100)
+                    if self.panel:
+                        self.panel.update_job_status(mod_id, "Completed")
+                    
+                    self.install_finished_job(job)
+                    job_to_remove = job
+                else:
+                    if job._is_paused:
+                        job.status = "Paused"
+                        self.job_state_changed.emit(mod_id, "Paused", job.percent)
+                        if self.panel:
+                            self.panel.update_job_status(mod_id, "Paused")
+                    else:
+                        job.status = "Failed"
+                        self.job_state_changed.emit(mod_id, "Failed", 0)
+                        if self.panel:
+                            self.panel.update_job_status(mod_id, "Failed")
+                        self.manager.show_message(
+                            self.manager.translator.translate("title_download_error"),
+                            self.manager.translator.translate("msg_download_failed", e="Download failed or was interrupted."),
+                            "critical"
+                        )
+                        job_to_remove = job
+                break
+                
+        if job_to_remove:
+            self.queue.remove(job_to_remove)
+            if self.panel:
+                self.panel.remove_job_ui(mod_id)
+                
+        self.process_queue()
+
+    def install_finished_job(self, job):
+        try:
+            self.manager.complete_background_job(job)
+        except Exception as e:
+            print(f"Error background installing job {job.name}: {e}")
+            self.manager.show_message(
+                self.manager.translator.translate("title_error"),
+                f"Failed to extract and install {job.name}: {e}",
+                "critical"
+            )
+        finally:
+            if job.temp_file_path and os.path.exists(job.temp_file_path):
+                try: os.remove(job.temp_file_path)
+                except Exception: pass
+
+    def pause_job(self, mod_id):
+        for job in self.queue:
+            if job.mod_id == mod_id:
+                if job.status == "Downloading" and job.thread:
+                    job._is_paused = True
+                    job.thread.pause()
+                break
+
+    def resume_job(self, mod_id):
+        for job in self.queue:
+            if job.mod_id == mod_id:
+                if job.status == "Paused" or job.status == "Queued":
+                    job.status = "Queued"
+                    job._is_paused = False
+                    self.job_state_changed.emit(mod_id, "Queued", job.percent)
+                    if self.panel:
+                        self.panel.update_job_status(mod_id, "Queued")
+                break
+        self.process_queue()
+
+    def cancel_job(self, mod_id):
+        job_to_remove = None
+        for job in self.queue:
+            if job.mod_id == mod_id:
+                if job.status == "Downloading" and job.thread:
+                    job.thread.cancel()
+                job_to_remove = job
+                break
+        if job_to_remove:
+            self.queue.remove(job_to_remove)
+            if self.panel:
+                self.panel.remove_job_ui(mod_id)
+        self.job_state_changed.emit(mod_id, "Cancelled", 0)
+        self.process_queue()
+
+    def reorder_queue(self, new_order_ids):
+        active_jobs = [j for j in self.queue if j.status == "Downloading"]
+        inactive_jobs = [j for j in self.queue if j.status != "Downloading"]
+        
+        id_to_job = {j.mod_id: j for j in inactive_jobs}
+        sorted_inactive = []
+        for mid in new_order_ids:
+            if mid in id_to_job:
+                sorted_inactive.append(id_to_job[mid])
+                
+        for j in inactive_jobs:
+            if j not in sorted_inactive:
+                sorted_inactive.append(j)
+                
+        self.queue = active_jobs + sorted_inactive
+        self.process_queue()
 
 def resource_path(relative_path):
     try:
@@ -501,11 +900,15 @@ class ModManager(QMainWindow):
         self.profiles = self.load_profiles()
         self.current_game = ""
         self.current_category = None
+        self._reconcile_all_profile_inis()
         self.category_widgets = {}
         self.central_widget = QWidget()
         self.setCentralWidget(self.central_widget)
         self.layout = QHBoxLayout(self.central_widget)
         self.setup_ui()
+        self.download_queue_manager = DownloadQueueManager(self)
+        self.download_manager_panel = DownloadManagerPanel(self.download_queue_manager, self)
+        self.download_queue_manager.panel = self.download_manager_panel
         self.overlay_controller = OverlayController(self, self.translator)
         self.overlay_controller.mod_state_changed_from_overlay.connect(self.on_mod_state_changed_from_overlay)
         self._setup_tray_icon()
@@ -986,6 +1389,17 @@ class ModManager(QMainWindow):
                 if name.strip() == name_to_exclude:
                     continue
                 local_icon_path = next((os.path.join(game_icon_folder, f"{name}{ext}") for ext in ['.png', '.jpg', '.jpeg', '.webp'] if os.path.exists(os.path.join(game_icon_folder, f"{name}{ext}"))), None)
+                icon_url = item.get('_sIconUrl')
+                if not local_icon_path and icon_url:
+                    ext = os.path.splitext(icon_url)[1] or ".png"
+                    if '?' in ext: ext = ext.split('?')[0]
+                    local_icon_path = os.path.join(game_icon_folder, f"{name}{ext}")
+                    if not os.path.exists(local_icon_path):
+                        try:
+                            self._download_icon(icon_url, local_icon_path)
+                        except Exception as e:
+                            print(f"Error downloading GameBanana category icon for {name}: {e}")
+                            local_icon_path = None
                 items.append({ "name": name, "icon_path": local_icon_path, "id": item.get('_idRow') })
             return items
         except json.JSONDecodeError:
@@ -1362,6 +1776,58 @@ class ModManager(QMainWindow):
 
         except Exception as e:
             print(f"ERROR: No se pudo reescribir el .ini del perfil para '{profile_name}': {e}")
+
+    def _reconcile_all_profile_inis(self):
+        print("Reconciling profile ini files...")
+        old_game = self.current_game
+        old_cat = self.current_category
+        for game, game_data in self.profiles.items():
+            self.current_game = game
+            management_path = self.get_management_path(game)
+            if not management_path:
+                continue
+            for category, cat_data in game_data.items():
+                self.current_category = category
+                game_categories = self.game_data.get(game, {}).get('categories', {})
+                category_type = game_categories.get(category, {}).get('type')
+                if category_type in ['api', 'manual_icon']:
+                    for profile_name, profile_data in cat_data.items():
+                        if isinstance(profile_data, dict) and 'profile_id' in profile_data and 'folder_name' in profile_data:
+                            try:
+                                self._rewrite_profile_ini(profile_name, profile_data)
+                            except Exception as e:
+                                print(f"Error rewriting profile ini for {profile_name}: {e}")
+                            
+                            # Sync missing profile icon from GameBanana
+                            icon_path = profile_data.get('icon')
+                            if not icon_path or not os.path.exists(icon_path):
+                                category_id = profile_data.get('category_id')
+                                if category_id:
+                                    try:
+                                        parent_cat_id = self.game_data.get(game, {}).get('categories', {}).get(category, {}).get('id')
+                                        if parent_cat_id:
+                                            gb_url = f"https://gamebanana.com/apiv11/Mod/Categories?&_idCategoryRow={parent_cat_id}&_sSort=a_to_z"
+                                            headers = {'User-Agent': 'MIMM/1.0'}
+                                            res = requests.get(gb_url, timeout=10, headers=headers)
+                                            if res.status_code == 200:
+                                                for item in res.json():
+                                                    if item.get('_idRow') == category_id or item.get('_sName') == profile_name:
+                                                        icon_url = item.get('_sIconUrl')
+                                                        if icon_url:
+                                                            game_short_name = self.game_data[game]['short_name']
+                                                            game_icon_folder = os.path.join(self.user_icons_path, game_short_name)
+                                                            ext = os.path.splitext(icon_url)[1] or ".png"
+                                                            if '?' in ext: ext = ext.split('?')[0]
+                                                            local_icon_path = os.path.join(game_icon_folder, f"{profile_name}{ext}")
+                                                            self._download_icon(icon_url, local_icon_path)
+                                                            profile_data['icon'] = local_icon_path
+                                                            self.save_profiles()
+                                                            print(f"Sincronizado icono de GameBanana para profile: {profile_name}")
+                                                            break
+                                    except Exception as ex:
+                                        print(f"Error syncing GB icon for profile {profile_name}: {ex}")
+        self.current_game = old_game
+        self.current_category = old_cat
 
     def create_direct_profile(self, name, icon_path=None, update_ui=True):
         try:
@@ -1888,6 +2354,8 @@ data = "MIMM - {character_folder_name}"
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._reposition_floating_buttons()
+        if hasattr(self, 'download_manager_panel'):
+            self.download_manager_panel.adjust_position()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2522,66 +2990,48 @@ data = "MIMM - {character_folder_name}"
         if not download_url:
             self.show_message(self.translator.translate("title_error"), self.translator.translate("error_no_download_url"), "critical")
             return
-        progress_dialog = DownloadProgressDialog(self.translator, self)
-        progress_dialog.show()
-        archive_path = None
-        download_successful = False
         
-        try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_file:
-                archive_path = tmp_file.name
-                
-                qnam = QNetworkAccessManager()
-                reply = qnam.get(QNetworkRequest(QUrl(download_url)))
-                
-                loop = QEventLoop()
-                reply.finished.connect(loop.quit)
-                reply.downloadProgress.connect(
-                    lambda r, t: progress_dialog.update_progress(int(r / t * 100)) if t > 0 else None
-                )
-                loop.exec()
-
-                if reply.error() == reply.NetworkError.NoError:
-                    tmp_file.write(reply.readAll().data())
-                    download_successful = True
-                else:
-                    raise requests.RequestException(f"Error de red: {reply.errorString()}")
-                
-                reply.deleteLater()
-                progress_dialog.close()
-
-            if download_successful:
-                category_type = self.category_widgets[self.current_category]['type']
-                installer_func = self._install_direct_mod_from_api if category_type == 'direct_management' else self._install_managed_mod_from_api
-
-                if category_type == 'direct_management':
-                    installer_func(profile_name, mod_data, archive_path)
-                else:
-                    installer_func(profile_name, mod_data, archive_path, forced_slot_id=forced_slot_id)
-            
-        except requests.RequestException as e:
-            self.show_message(self.translator.translate("title_download_error"), self.translator.translate("msg_download_failed", e=e), "critical")
-            raise
-        except Exception as e:
-            error_msg = self.translator.translate("msg_install_error_generic", e=e)
-            if archive_path:
-                error_msg += self.translator.translate("msg_install_error_temp_path", path=archive_path)
-            self.show_message(self.translator.translate("title_install_error"), error_msg, "critical")
-            raise 
-        finally:
-            if progress_dialog.isVisible():
-                progress_dialog.close()
-            if archive_path and os.path.exists(archive_path):
-                os.remove(archive_path)
+        mod_name = mod_data.get('_sName', "Mod")
+        self.download_queue_manager.add_job(download_url, mod_name, profile_name, mod_data, file_data)
         
     def _extract_and_copy_mod(self, archive_path, dest_path):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            patoolib.extract_archive(archive_path, outdir=temp_dir)
-            extracted_contents = os.listdir(temp_dir)
-            source_folder = temp_dir
-            if len(extracted_contents) == 1 and os.path.isdir(os.path.join(temp_dir, extracted_contents[0])):
-                source_folder = os.path.join(temp_dir, extracted_contents[0])
-            shutil.copytree(source_folder, dest_path)
+        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QProgressBar
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.translator.translate("title_extracting") if self.translator else "Extracting...")
+        dialog.setMinimumWidth(300)
+        dialog.setModal(True)
+        dialog.setWindowFlags(dialog.windowFlags() & ~Qt.WindowType.WindowCloseButtonHint)
+        
+        layout = QVBoxLayout(dialog)
+        label = QLabel("Extracting and installing mod files, please wait...")
+        label.setStyleSheet("color: #FFFFFF; font-size: 10pt;")
+        layout.addWidget(label)
+        
+        progress = QProgressBar()
+        progress.setRange(0, 0)
+        progress.setStyleSheet(
+            "QProgressBar { background-color: rgba(255, 255, 255, 0.1); border: none; border-radius: 3px; } "
+            "QProgressBar::chunk { background-color: #3b82f6; border-radius: 3px; }"
+        )
+        layout.addWidget(progress)
+        
+        thread = ExtractionThread(archive_path, dest_path, self)
+        
+        success = [True]
+        error_msg = [""]
+        
+        def on_finished(ok, err):
+            success[0] = ok
+            error_msg[0] = err
+            dialog.accept()
+            
+        thread.finished.connect(on_finished)
+        thread.start()
+        
+        dialog.exec()
+        
+        if not success[0]:
+            raise Exception(error_msg[0])
 
     def _download_mod_icon(self, mod_data, profile_name, mod_name):
         previews = mod_data.get('_aPreviewMedia', [])
@@ -2743,99 +3193,90 @@ data = "MIMM - {character_folder_name}"
                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
 
         if reply == QMessageBox.StandardButton.Yes:
-            profile = self.profiles[self.current_game][self.current_category][profile_name]
-            category_type = self.category_widgets[self.current_category]['type']
-            slot_to_preserve = mod_info.get("slot_id") if category_type != 'direct_management' else None
-
-            if category_type == 'direct_management':
-                full_old_path = os.path.join(self.get_game_mods_path(self.current_game), old_folder_name)
-                if not self._safe_remove_directory(full_old_path): return
-                profile['mods'] = [m for m in profile['mods'] if m.get('folder_name') != old_folder_name]
-            else:
-                if not self._safe_remove_directory(old_mod_path): return
-                profile['mods'] = [m for m in profile['mods'] if m.get('path') != old_mod_path]
-
             download_url = file_to_install.get('_sDownloadUrl')
             if not download_url:
                 self.show_message(self.translator.translate("title_error"), self.translator.translate("error_no_download_url"), "critical")
                 return
 
-            progress_dialog = DownloadProgressDialog(self.translator, self)
-            progress_dialog.show()
+            self.download_queue_manager.add_job(
+                download_url,
+                original_mod_name,
+                profile_name,
+                remote_mod_data,
+                file_to_install,
+                is_upgrade=True,
+                old_folder_name=old_folder_name,
+                old_mod_path=old_mod_path,
+                existing_icon_path=existing_icon_path,
+                slot_to_preserve=slot_to_preserve
+            )
 
-            archive_path = None
-            download_successful = False
-            try:
-                with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_file:
-                    archive_path = tmp_file.name
-                    qnam = QNetworkAccessManager()
-                    reply = qnam.get(QNetworkRequest(QUrl(download_url)))
-                    
-                    loop = QEventLoop()
-                    reply.finished.connect(loop.quit)
-                    reply.downloadProgress.connect(lambda r, t: progress_dialog.update_progress(int(r/t*100)) if t > 0 else None)
-                    loop.exec()
+    def complete_background_job(self, job):
+        profile_name = job.profile_name
+        mod_data = job.mod_data
+        archive_path = job.temp_file_path
 
-                    if reply.error() == reply.NetworkError.NoError:
-                        tmp_file.write(reply.readAll().data())
-                        download_successful = True
-                    else:
-                        self.show_message(self.translator.translate("title_download_error"), self.translator.translate("msg_download_failed", e=reply.errorString()), "critical")
-                    reply.deleteLater()
-            finally:
-                progress_dialog.close()
+        if job.is_upgrade:
+            profile = self.profiles[self.current_game][self.current_category][profile_name]
+            category_type = self.category_widgets[self.current_category]['type']
 
-            if not download_successful:
-                if archive_path and os.path.exists(archive_path): os.remove(archive_path)
-                return
-            try:
-                sanitized_mod_name = self._sanitize_filename(remote_mod_data.get('_sName'))
-                
-                if category_type == 'direct_management':
-                    mod_dest_path = os.path.join(self.get_game_mods_path(self.current_game), sanitized_mod_name)
-                    self._extract_and_copy_mod(archive_path, mod_dest_path)
-                    new_mod_info = {
-                        "name": original_mod_name, "folder_name": sanitized_mod_name,
-                        "display_name": remote_mod_data.get('_sName'),
-                        "creator": remote_mod_data.get('_aSubmitter', {}).get('_sName'),
-                        "url": remote_mod_data.get('_sProfileUrl'),
-                        "profile_url": remote_mod_data.get('_sProfileUrl'),
-                        "icon": existing_icon_path
-                    }
-                    profile["mods"].append(new_mod_info)
-                else: 
-                    profile_folder_name = profile['folder_name']
-                    mod_dest_path = os.path.join(self.get_management_path(self.current_game), profile_folder_name, sanitized_mod_name)
-                    self._extract_and_copy_mod(archive_path, mod_dest_path)
-                    for root, _, files in os.walk(mod_dest_path):
-                        for file in files:
-                            if file.lower().endswith('.ini'):
-                                self._rewrite_ini_file(os.path.join(root, file), slot_to_preserve, profile_folder_name, sanitized_mod_name)
-                    new_mod_info = {
-                        "name": original_mod_name, "path": mod_dest_path, "slot_id": slot_to_preserve,
-                        "display_name": remote_mod_data.get('_sName'),
-                        "creator": remote_mod_data.get('_aSubmitter', {}).get('_sName'),
-                        "url": remote_mod_data.get('_sProfileUrl'),
-                        "profile_url": remote_mod_data.get('_sProfileUrl'),
-                        "icon": existing_icon_path
-                    }
-                    profile["mods"].append(new_mod_info)
-                    profile['mods'].sort(key=lambda m: m.get('slot_id', 999))
-                self.save_profiles()
-                
+            if category_type == 'direct_management':
+                full_old_path = os.path.join(self.get_game_mods_path(self.current_game), job.old_folder_name)
+                self._safe_remove_directory(full_old_path)
+                profile['mods'] = [m for m in profile['mods'] if m.get('folder_name') != job.old_folder_name]
+            else:
+                self._safe_remove_directory(job.old_mod_path)
+                profile['mods'] = [m for m in profile['mods'] if m.get('path') != job.old_mod_path]
+
+            sanitized_mod_name = self._sanitize_filename(mod_data.get('_sName'))
+            
+            if category_type == 'direct_management':
+                mod_dest_path = os.path.join(self.get_game_mods_path(self.current_game), sanitized_mod_name)
+                self._extract_and_copy_mod(archive_path, mod_dest_path)
+                new_mod_info = {
+                    "name": job.name, "folder_name": sanitized_mod_name,
+                    "display_name": mod_data.get('_sName'),
+                    "creator": mod_data.get('_aSubmitter', {}).get('_sName'),
+                    "url": mod_data.get('_sProfileUrl'),
+                    "profile_url": mod_data.get('_sProfileUrl'),
+                    "icon": job.existing_icon_path
+                }
+                profile["mods"].append(new_mod_info)
+            else:
+                profile_folder_name = profile['folder_name']
+                mod_dest_path = os.path.join(self.get_management_path(self.current_game), profile_folder_name, sanitized_mod_name)
+                self._extract_and_copy_mod(archive_path, mod_dest_path)
+                for root, _, files in os.walk(mod_dest_path):
+                    for file in files:
+                        if file.lower().endswith('.ini'):
+                            self._rewrite_ini_file(os.path.join(root, file), job.slot_to_preserve, profile_folder_name, sanitized_mod_name)
+                new_mod_info = {
+                    "name": job.name, "path": mod_dest_path, "slot_id": job.slot_to_preserve,
+                    "display_name": mod_data.get('_sName'),
+                    "creator": mod_data.get('_aSubmitter', {}).get('_sName'),
+                    "url": mod_data.get('_sProfileUrl'),
+                    "profile_url": mod_data.get('_sProfileUrl'),
+                    "icon": job.existing_icon_path
+                }
+                profile["mods"].append(new_mod_info)
+                profile['mods'].sort(key=lambda m: m.get('slot_id', 999))
+            
+            self.save_profiles()
+            
+            if (self.profile_list_stack.currentWidget() and 
+                self.profile_list_stack.currentWidget().currentItem() and 
+                self.profile_list_stack.currentWidget().currentItem().data(Qt.ItemDataRole.UserRole) == profile_name):
                 if category_type == 'direct_management':
                     self.update_direct_mods_list_cards(profile_name)
                 else:
                     self.update_managed_mods_list(profile_name)
                     
-                self._simulate_f10_press()
-                self.show_message(self.translator.translate("success_title"), self.translator.translate("msg_mod_updated_successfully"))
-
-            except Exception as e:
-                self.show_message(self.translator.translate("title_install_error"), self.translator.translate("msg_install_error_generic", e=e), "critical")
-            finally:
-                if archive_path and os.path.exists(archive_path):
-                    os.remove(archive_path)
+            self._simulate_f10_press()
+            self.show_message(self.translator.translate("success_title"), self.translator.translate("msg_mod_updated_successfully"))
+        else:
+            category_type = self.category_widgets[self.current_category]['type']
+            installer_func = self._install_direct_mod_from_api if category_type == 'direct_management' else self._install_managed_mod_from_api
+            installer_func(profile_name, mod_data, archive_path)
 
     def scan_and_register_untracked_mods(self, profile_name):
         profile = self.profiles[self.current_game][self.current_category][profile_name]
@@ -2933,8 +3374,6 @@ data = "MIMM - {character_folder_name}"
             content = (
                 f"; MIMM Global Config\n"
                 f"namespace = {self.root_namespace}\\profile_manager\n\n"
-                "[System]\n"
-                "check_foreground_window = 0\n\n"
                 "[Constants]\n"
                 "persist global $active_profile_id = 0\n"
                 "persist global $mimm_cooldown = 0\n\n"
@@ -2956,8 +3395,6 @@ data = "MIMM - {character_folder_name}"
         correct_content = (
             f"; MIMM Global Config\n"
             f"namespace = {self.root_namespace}\\profile_manager\n\n"
-            "[System]\n"
-            "check_foreground_window = 0\n\n"
             "[Constants]\n"
             "persist global $active_profile_id = 0\n"
             "persist global $mimm_cooldown = 0\n\n"

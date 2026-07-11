@@ -240,6 +240,52 @@ class ApiModCardWidget(QWidget):
         self.download_button.setStyleSheet(f"QPushButton {{ background-color: {highlight_color.name()}; color: {icon_color.name()}; border: none; padding: 6px 12px; border-radius: 14px; font-weight: bold; outline: none; }} QPushButton:hover {{ background-color: {highlight_color.lighter(120).name()}; }} QPushButton:pressed {{ background-color: {highlight_color.darker(110).name()}; }}")
         layout.addWidget(self.download_button)
 
+        # Check download state and bind to queue manager
+        files = mod_data.get('_aFiles', [])
+        self.download_url = files[0].get('_sDownloadUrl') if files else None
+        if self.download_url:
+            import hashlib
+            self.mod_id = hashlib.md5(self.download_url.encode('utf-8')).hexdigest()
+            self.manager.download_queue_manager.job_state_changed.connect(self.on_queue_state_changed)
+            
+            for job in self.manager.download_queue_manager.queue:
+                if job.mod_id == self.mod_id:
+                    self.update_button_state(job.status, job.percent)
+                    break
+        else:
+            self.mod_id = None
+
+    def on_queue_state_changed(self, mod_id, status, percent):
+        if mod_id == self.mod_id:
+            self.update_button_state(status, percent)
+
+    def update_button_state(self, status, percent):
+        if status == "Downloading":
+            self.download_button.setText(f"{percent}%")
+            self.download_button.setEnabled(False)
+        elif status == "Queued":
+            self.download_button.setText("Queued")
+            self.download_button.setEnabled(False)
+        elif status == "Paused":
+            self.download_button.setText("Paused")
+            self.download_button.setEnabled(True)
+        elif status == "Completed":
+            self.download_button.setText("Installed")
+            self.download_button.setEnabled(False)
+            self.download_button.setStyleSheet(
+                "QPushButton { background-color: #10b981; color: #FFFFFF; border: none; padding: 6px 12px; border-radius: 14px; font-weight: bold; outline: none; }"
+            )
+        else:
+            self.download_button.setText("Download")
+            self.download_button.setEnabled(True)
+            highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
+            icon_color = QColor(Qt.GlobalColor.white) if (0.2126 * highlight_color.redF() + 0.7152 * highlight_color.greenF() + 0.0722 * highlight_color.blueF()) < 0.6 else QColor(Qt.GlobalColor.black)
+            self.download_button.setStyleSheet(
+                f"QPushButton {{ background-color: {highlight_color.name()}; color: {icon_color.name()}; border: none; padding: 6px 12px; border-radius: 14px; font-weight: bold; outline: none; }} "
+                f"QPushButton:hover {{ background-color: {highlight_color.lighter(120).name()}; }} "
+                f"QPushButton:pressed {{ background-color: {highlight_color.darker(110).name()}; }}"
+            )
+
     def _create_stat_label(self, icon_b64, text, tooltip):
         widget = QWidget(); layout = QHBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
         icon_label = QLabel(); icon_label.setPixmap(self.manager._create_colored_icon(icon_b64, self.palette().color(QPalette.ColorRole.Text)).pixmap(16, 16))
@@ -253,7 +299,24 @@ class ApiModCardWidget(QWidget):
             if img_info.get('_sBaseUrl') and img_info.get(file_key):
                 img_url = img_info['_sBaseUrl'] + '/' + img_info[file_key]
                 self.loading_spinner.start_animation()
+                
+                # Check cache first
+                import hashlib
+                url_hash = hashlib.md5(img_url.encode('utf-8')).hexdigest()
+                cache_dir = os.path.join(os.getenv('APPDATA'), "MIMM", "thumbnail_cache")
+                os.makedirs(cache_dir, exist_ok=True)
+                cache_path = os.path.join(cache_dir, url_hash)
+                
+                if os.path.exists(cache_path) and os.path.getsize(cache_path) > 0:
+                    self.loading_spinner.stop_animation()
+                    pixmap = QPixmap()
+                    if pixmap.load(cache_path):
+                        self.image_label.setPixmap(pixmap.scaled(self.image_label.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                        return
+                
+                # Download if not cached
                 reply = self.image_manager.get(QNetworkRequest(QUrl(img_url)))
+                reply.setProperty("cache_path", cache_path)
                 reply.finished.connect(self.on_image_loaded)
             else: self.image_label.setText(self.translator.translate("api_card_invalid_image_url"))
         else: self.image_label.setText(self.translator.translate("api_card_no_image"))
@@ -262,9 +325,19 @@ class ApiModCardWidget(QWidget):
         reply = self.sender()
         if not reply: return
         self.loading_spinner.stop_animation()
+        cache_path = reply.property("cache_path")
         if reply.error() == QNetworkReply.NetworkError.NoError:
-            pixmap = QPixmap(); pixmap.loadFromData(reply.readAll().data())
+            data = reply.readAll().data()
+            pixmap = QPixmap(); pixmap.loadFromData(data)
             self.image_label.setPixmap(pixmap.scaled(self.image_label.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            
+            # Save to cache
+            if cache_path:
+                try:
+                    with open(cache_path, 'wb') as f:
+                        f.write(data)
+                except Exception as e:
+                    print(f"Error caching thumbnail: {e}")
         else:
             print(self.translator.translate("log_image_download_error", error=reply.errorString()))
             self.image_label.setText(self.translator.translate("api_card_load_error"))
@@ -311,7 +384,8 @@ class FileSelectionDialog(QDialog):
         self.layout = QVBoxLayout(self); self.layout.setContentsMargins(15, 15, 15, 15); self.layout.setSpacing(10)
         instruction_label = QLabel(self.translator.translate("file_select_instruction")); instruction_label.setStyleSheet("font-weight: bold;"); instruction_label.setWordWrap(True); self.layout.addWidget(instruction_label)
         self.list_widget = QListWidget(); self.list_widget.setStyleSheet(list_widget_style)
-        for file_info in files:
+        sorted_files = sorted(files, key=lambda f: f.get('_tsDateAdded', 0), reverse=True)
+        for file_info in sorted_files:
             filename = file_info.get('_sFile', self.translator.translate("filename_not_available")); size_kb = file_info.get('_nFilesize', 0) / 1024
             timestamp = file_info.get('_tsDateAdded'); date_added_str = datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M:%S') if timestamp else self.translator.translate("date_not_available")
             description = file_info.get('_sDescription', '').strip(); added_label = self.translator.translate("list_item_added"); description_label = self.translator.translate("list_item_description")
@@ -517,107 +591,13 @@ class DownloadTab(QWidget):
         if file_to_download: self.start_download_worker(self.profile_name, mod_data, file_to_download)
 
     def start_download_worker(self, profile_name, mod_data, file_data):
-        self.progress_dialog = DownloadProgressDialog(self.translator, self)
-        worker = Worker(self._execute_download_and_install, profile_name, mod_data, file_data)
-        worker.signals.progress.connect(self.progress_dialog.update_progress); worker.signals.result.connect(self.on_download_success); worker.signals.error.connect(self.on_download_error); worker.signals.finished.connect(self.progress_dialog.close)
-        self.threadpool.start(worker); self.progress_dialog.exec()
-
-    def on_download_success(self, result_message):
-        self.show_message(self.translator.translate("success_title"), result_message)
-        category_type = self.manager.category_widgets[self.manager.current_category]['type']
-        if category_type == 'direct_management': self.manager.update_direct_mods_list_cards(self.profile_name)
-        else: self.manager.update_managed_mods_list(self.profile_name)
-
-    def on_download_error(self, error_tuple): _, err, _ = error_tuple; self.show_message(self.translator.translate("install_error_title"), self.translator.translate("generic_error_message", error=err), "critical")
-    def _execute_download_and_install(self, profile_name, mod_data, file_data, progress_callback):
-        download_url = file_data.get('_sDownloadUrl');
-        if not download_url: raise ValueError(self.translator.translate("error_no_download_url"))
-        archive_path = None
-        try:
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.zip') as tmp_file:
-                archive_path = tmp_file.name; response = requests.get(download_url, stream=True, headers={'User-Agent': 'MIMM/1.0'}); response.raise_for_status()
-                total_size = int(response.headers.get('content-length', 0)); downloaded_size = 0
-                for chunk in response.iter_content(chunk_size=8192):
-                    tmp_file.write(chunk); downloaded_size += len(chunk)
-                    if total_size > 0: progress_callback.emit(int((downloaded_size / total_size) * 100))
-            progress_callback.emit(100)
-            category_type = self.manager.category_widgets[self.manager.current_category]['type']
-            if category_type == 'direct_management': return self._install_direct_mod_from_api(profile_name, mod_data, archive_path)
-            else: return self._install_managed_mod_from_api(profile_name, mod_data, archive_path)
-        finally:
-            if archive_path and os.path.exists(archive_path): os.remove(archive_path)
-
-    def _install_direct_mod_from_api(self, profile_name, mod_data, archive_path):
-        mod_folder_name = self.manager._sanitize_filename(mod_data.get('_sName'))
-        mod_dest_path = os.path.join(self.manager.get_game_mods_path(self.manager.current_game), mod_folder_name)
-        if os.path.exists(mod_dest_path): raise FileExistsError(self.translator.translate("error_mod_exists_direct", name=mod_folder_name))
-        self._extract_and_copy_mod(archive_path, mod_dest_path)
-        profile = self.manager.profiles[self.manager.current_game][self.manager.current_category][profile_name]
-        icon_path = self._download_and_save_mod_icon(mod_data, profile_name, mod_folder_name)
-        new_mod_info = {"name": mod_folder_name, "folder_name": mod_folder_name, "display_name": mod_data.get('_sName'), "creator": mod_data.get('_aSubmitter', {}).get('_sName'), "url": mod_data.get('_sProfileUrl'), "profile_url": mod_data.get('_sProfileUrl'), "icon": icon_path}
-        profile["mods"].append(new_mod_info); self.manager.save_profiles(); self._simulate_f10_press()
-        return self.translator.translate("success_mod_installed", name=mod_folder_name)
-
-    def _install_managed_mod_from_api(self, profile_name, mod_data, archive_path):
-        mod_name = self.manager._sanitize_filename(mod_data.get('_sName'))
-        profile = self.manager.profiles[self.manager.current_game][self.manager.current_category][profile_name]
-        if any(m.get('name') == mod_name for m in profile.get("mods", [])): 
-            raise FileExistsError(self.translator.translate("error_mod_exists_managed", name=mod_name))
-        profile_folder_name = profile['folder_name']
-        slot_id = len(profile.get("mods", [])) + 1
-        mod_dest_path = os.path.join(self.manager.get_management_path(self.manager.current_game), profile_folder_name, mod_name)
-        self._extract_and_copy_mod(archive_path, mod_dest_path)
-        for root, _, files in os.walk(mod_dest_path):
-            for file in files:
-                if file.lower().endswith('.ini'): 
-                    self.manager._rewrite_ini_file(os.path.join(root, file), slot_id, profile_folder_name, mod_name)
-        icon_path = self._download_and_save_mod_icon(mod_data, profile_name, mod_name)
-        new_mod_info = {
-            "name": mod_name, 
-            "path": mod_dest_path, 
-            "slot_id": slot_id, 
-            "display_name": mod_data.get('_sName'), 
-            "creator": mod_data.get('_aSubmitter', {}).get('_sName'), 
-            "url": mod_data.get('_sProfileUrl'), 
-            "profile_url": mod_data.get('_sProfileUrl'), 
-            "icon": icon_path
-        }
-        profile["mods"].append(new_mod_info)
-        self.manager._rewrite_profile_ini(profile_name, profile)
-        self.manager.save_profiles()
-        self._simulate_f10_press()
-        return self.translator.translate("success_mod_installed", name=mod_name)
-
-    def _simulate_f10_press(self):
-        if not win32api: print(self.translator.translate("log_pywin32_unavailable")); return
-        try:
-            VK_F10 = 0x79; win32api.keybd_event(VK_F10, 0, 0, 0); time.sleep(0.05); win32api.keybd_event(VK_F10, 0, win32con.KEYEVENTF_KEYUP, 0)
-            print(self.translator.translate("log_f10_simulated_download"))
-        except Exception as e: print(self.translator.translate("log_f10_sim_error_download", e=e))
-
-    def _extract_and_copy_mod(self, archive_path, dest_path):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            patoolib.extract_archive(archive_path, outdir=temp_dir); extracted_contents = os.listdir(temp_dir)
-            source_folder = temp_dir
-            if len(extracted_contents) == 1 and os.path.isdir(os.path.join(temp_dir, extracted_contents[0])):
-                source_folder = os.path.join(temp_dir, extracted_contents[0])
-            shutil.copytree(source_folder, dest_path)
-
-    def _download_and_save_mod_icon(self, mod_data, profile_name, mod_name):
-        previews = mod_data.get('_aPreviewMedia', []);
-        if not isinstance(previews, list) or not previews: return None
-        img_info = previews[0]; file_key = '_sFile670' if '_sFile670' in img_info else '_sFile'
-        if not (isinstance(img_info, dict) and img_info.get('_sBaseUrl') and img_info.get(file_key)): return None
-        img_url = img_info['_sBaseUrl'] + '/' + img_info[file_key]
-        try:
-            response = requests.get(img_url, timeout=15, headers={'User-Agent': 'MIMM/1.0'}); response.raise_for_status()
-            image_content = response.content;
-            if not QPixmap().loadFromData(image_content): return None
-            final_name = self.manager._sanitize_filename(f"mod_{profile_name}_{mod_name}_{int(time.time() * 1000)}.png")
-            final_path = os.path.join(self.manager.icons_cache_path, final_name)
-            with open(final_path, 'wb') as f: f.write(image_content)
-            return final_path
-        except Exception as e: print(f"No se pudo descargar el icono del mod: {e}"); return None
+        download_url = file_data.get('_sDownloadUrl')
+        if not download_url:
+            self.show_message(self.translator.translate("error_title"), self.translator.translate("error_no_download_url"))
+            return
+        
+        mod_name = mod_data.get('_sName', "Mod")
+        self.manager.download_queue_manager.add_job(download_url, mod_name, profile_name, mod_data, file_data)
 
     def start_install_from_data(self, mod_data):
         if not mod_data: return

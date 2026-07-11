@@ -142,6 +142,8 @@ class DownloadManagerPanel(QFrame):
         super().__init__(parent)
         self.queue_manager = queue_manager
         self.is_collapsed = False
+        self.is_manually_moved = False
+        self.drag_position = None
         
         self.setup_ui()
         self.hide() # Hidden by default, shown when there's an active download
@@ -195,9 +197,22 @@ class DownloadManagerPanel(QFrame):
         self.adjust_position()
 
     def adjust_position(self):
+        if self.is_manually_moved:
+            return
         if self.parent():
             parent_size = self.parent().size()
-            self.move(parent_size.width() - self.width() - 20, parent_size.height() - self.height() - 40)
+            self.move(parent_size.width() - self.width() - 20, parent_size.height() - self.height() - 80)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.drag_position = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+
+    def mouseMoveEvent(self, event):
+        if event.buttons() == Qt.MouseButton.LeftButton and self.drag_position is not None:
+            self.move(event.globalPosition().toPoint() - self.drag_position)
+            self.is_manually_moved = True
+            event.accept()
 
     def add_job_ui(self, mod_id, name):
         item = QListWidgetItem(self.list_widget)

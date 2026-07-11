@@ -3395,6 +3395,36 @@ data = "MIMM - {character_folder_name}"
                 "$active_profile_id = cursor_screen_y\n"
             )
             with open(global_config_path, "w") as f: f.write(content)
+        self._ensure_foreground_check_disabled(game)
+
+    def _ensure_foreground_check_disabled(self, game):
+        """Patch d3dx.ini in the game root to set check_foreground_window = 0.
+        
+        MIMM relies on sending virtual keypresses to 3DMigoto while the game
+        window is in the background. The default check_foreground_window = 1
+        causes 3DMigoto to ignore those keypresses entirely.
+        """
+        if game not in self.game_data:
+            return
+        game_root = os.path.join(self.xxmi_path, self.game_data[game]["folder"])
+        d3dx_path = os.path.join(game_root, "d3dx.ini")
+        if not os.path.isfile(d3dx_path):
+            return
+        try:
+            with open(d3dx_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            import re
+            new_content, count = re.subn(
+                r'(check_foreground_window\s*=\s*)1',
+                r'\g<1>0',
+                content
+            )
+            if count > 0:
+                with open(d3dx_path, 'w', encoding='utf-8') as f:
+                    f.write(new_content)
+                print(f"d3dx.ini patched: check_foreground_window set to 0 for {game}")
+        except Exception as e:
+            print(f"Warning: Could not patch d3dx.ini for {game}: {e}")
 
     def _repair_global_ini(self, game):
         management_path = self.get_management_path(game)

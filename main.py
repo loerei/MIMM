@@ -1703,12 +1703,22 @@ class ModManager(QMainWindow):
             folder_name = profile_data['folder_name']
             profile_id = profile_data['profile_id']
             ini_path = os.path.join(management_path, folder_name, "MIMM_Profile.ini")
+            os.makedirs(os.path.dirname(ini_path), exist_ok=True)
             total_slots = len(profile_data.get("mods", []))
+            
+            active_slot = 0
+            active_mod_path = profile_data.get("active_mod")
+            if active_mod_path:
+                for m in profile_data.get("mods", []):
+                    if m.get("path") == active_mod_path:
+                        active_slot = m.get("slot_id", 0)
+                        break
+                        
             ini_content = (
                 f"; MIMM Config for: {profile_name}\n"
                 f"namespace = {self.root_namespace}\\{folder_name}\n\n"
                 "[Constants]\n"
-                "persist global $active_slot = 0\n"
+                f"persist global $active_slot = {active_slot}\n"
                 f"global $profile_id = {profile_id}\n"
                 "persist global $saved_slot = -1\n"
                 f"global $total_slots = {total_slots}\n\n"
@@ -2560,6 +2570,7 @@ data = "MIMM - {character_folder_name}"
             return
         profile["active_mod"] = mod_info.get("path")
         self.save_profiles()
+        self._rewrite_profile_ini(profile_name, profile)
         self._activate_mod_via_keypress(profile['profile_id'], mod_info['slot_id'])
         for i in range(self.mods_list_widget.count()):
             current_item = self.mods_list_widget.item(i)

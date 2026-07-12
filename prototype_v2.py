@@ -703,12 +703,12 @@ class MainWindow(QMainWindow):
             if self.active_category_filter == "Character":
                 profiles = ["Yangyang", "Yinlin", "Chisa", "Jinhsi", "Rover", "Mortefi"]
             else:
-                profiles = ["Broadblade (Weapon)", "Sword (Weapon)", "Custom HUD", "Menu Interface", "Effect Particles"]
+                profiles = []
         else:
             if self.active_category_filter == "Character":
                 profiles = ["Amber", "Ayaka", "Raiden Shogun", "Ganyu", "Hu Tao", "Keqing"]
             else:
-                profiles = ["Claymore (Weapon)", "Bow (Weapon)", "Custom UI", "Paimon Pet", "Map Skins"]
+                profiles = []
             
         for name in profiles:
             item = QListWidgetItem(name)

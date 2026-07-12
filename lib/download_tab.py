@@ -856,7 +856,61 @@ class DownloadTab(QWidget):
                     if len(mods_for_page) >= self.MODS_PER_PAGE: can_fetch_more = False; break
                 api_page += 1
             except Exception as e: print(f"Error en la página API {api_page}: {e}"); can_fetch_more = False
-        return mods_for_page
+
+        # Additionally search by author if search_text is provided
+        author_mods = []
+        if search_text:
+            try:
+                match_url = f"https://api.gamebanana.com/Core/Member/Match?username={search_text}"
+                match_res = requests.get(match_url, headers={'User-Agent': 'MIMM/1.0'}, timeout=10).json()
+                if isinstance(match_res, list) and match_res:
+                    member_ids = [m['id'] for m in match_res[:3] if isinstance(m, dict) and 'id' in m]
+                    author_mod_ids = []
+                    for mid in member_ids:
+                        list_url = f"https://api.gamebanana.com/Core/List/New?userid={mid}&gameid={game_id}&page={page_to_display}"
+                        list_res = requests.get(list_url, headers={'User-Agent': 'MIMM/1.0'}, timeout=10).json()
+                        if isinstance(list_res, list):
+                            author_mod_ids.extend([item[1] for item in list_res if isinstance(item, list) and len(item) > 1 and item[0] == 'Mod'])
+                    
+                    author_mod_ids = list(set(author_mod_ids))
+                    if author_mod_ids:
+                        from concurrent.futures import ThreadPoolExecutor
+                        def _fetch_detail(mid):
+                            detail_url = f"https://gamebanana.com/apiv11/Mod/{mid}"
+                            try:
+                                r_detail = requests.get(detail_url, params={"_csvProperties": common_properties}, headers={'User-Agent': 'MIMM/1.0'}, timeout=10)
+                                if r_detail.status_code == 200:
+                                    return r_detail.json()
+                            except Exception:
+                                pass
+                            return None
+                        
+                        with ThreadPoolExecutor(max_workers=5) as executor:
+                            details = list(executor.map(_fetch_detail, author_mod_ids))
+                        
+                        for mod in details:
+                            if mod and isinstance(mod, dict):
+                                if not show_nsfw and mod.get('_bIsNsfw', False): continue
+                                if category_id != "all" and mod.get('_aCategory', {}).get('_idRow') != int(category_id): continue
+                                author_mods.append(mod)
+            except Exception as e:
+                print(f"Error searching by author: {e}")
+
+        # Combine results, putting author matches first, de-duplicating by ID
+        combined_mods = []
+        seen_ids = set()
+        for mod in author_mods:
+            mod_id = mod.get('_idRow')
+            if mod_id and mod_id not in seen_ids:
+                combined_mods.append(mod)
+                seen_ids.add(mod_id)
+        for mod in mods_for_page:
+            mod_id = mod.get('_idRow')
+            if mod_id and mod_id not in seen_ids:
+                combined_mods.append(mod)
+                seen_ids.add(mod_id)
+
+        return combined_mods
 
     def on_fetch_result(self, mods_data):
         try:

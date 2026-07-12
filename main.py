@@ -2613,15 +2613,57 @@ data = "MIMM - {character_folder_name}"
         
     def _activate_mod_via_keypress(self, profile_id, slot_id):
         if not win32api: QMessageBox.critical(self, "Error", "La librería 'pywin32' no está disponible para activar mods."); return
-        original_pos = win32gui.GetCursorPos()
-        win32api.SetCursorPos((slot_id, profile_id))
-        time.sleep(0.05)
-        VK_CLEAR, VK_SPACE, VK_RETURN = 0x0C, 0x20, 0x0D
-        win32api.keybd_event(VK_CLEAR, 0, 0, 0); win32api.keybd_event(VK_SPACE, 0, 0, 0); time.sleep(0.05)
-        win32api.keybd_event(VK_SPACE, 0, win32con.KEYEVENTF_KEYUP, 0); win32api.keybd_event(VK_CLEAR, 0, win32con.KEYEVENTF_KEYUP, 0); time.sleep(0.05)
-        win32api.keybd_event(VK_CLEAR, 0, 0, 0); win32api.keybd_event(VK_RETURN, 0, 0, 0); time.sleep(0.05)
-        win32api.keybd_event(VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0); win32api.keybd_event(VK_CLEAR, 0, win32con.KEYEVENTF_KEYUP, 0); time.sleep(0.05)
-        win32api.SetCursorPos(original_pos)
+        
+        import ctypes
+        user32 = ctypes.windll.user32
+        
+        # Lock physical input to prevent cursor race condition
+        input_blocked = False
+        try:
+            input_blocked = user32.BlockInput(True)
+        except Exception:
+            pass
+        
+        try:
+            original_pos = win32gui.GetCursorPos()
+            win32api.SetCursorPos((slot_id, profile_id))
+            time.sleep(0.01)  # minimal settle time
+            
+            VK_CLEAR, VK_SPACE, VK_RETURN = 0x0C, 0x20, 0x0D
+            
+            # Combo 1: Set active profile (VK_CLEAR + VK_SPACE)
+            # 3DMigoto reads cursor_screen_y as profile_id
+            win32api.keybd_event(VK_CLEAR, 0, 0, 0)
+            win32api.keybd_event(VK_SPACE, 0, 0, 0)
+            time.sleep(0.03)
+            win32api.keybd_event(VK_SPACE, 0, win32con.KEYEVENTF_KEYUP, 0)
+            win32api.keybd_event(VK_CLEAR, 0, win32con.KEYEVENTF_KEYUP, 0)
+            
+            # Wait for 3DMigoto to process combo 1 across multiple frames
+            time.sleep(0.2)
+            
+            # Re-assert cursor position before combo 2
+            win32api.SetCursorPos((slot_id, profile_id))
+            time.sleep(0.01)
+            
+            # Combo 2: Set active slot (VK_CLEAR + VK_RETURN)
+            # condition: profile_id must already be set by combo 1
+            # 3DMigoto reads cursor_screen_x as slot_id
+            win32api.keybd_event(VK_CLEAR, 0, 0, 0)
+            win32api.keybd_event(VK_RETURN, 0, 0, 0)
+            time.sleep(0.03)
+            win32api.keybd_event(VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0)
+            win32api.keybd_event(VK_CLEAR, 0, win32con.KEYEVENTF_KEYUP, 0)
+            time.sleep(0.03)
+            
+            win32api.SetCursorPos(original_pos)
+        finally:
+            if input_blocked:
+                try:
+                    user32.BlockInput(False)
+                except Exception:
+                    pass
+        
         print(f"Activado Perfil {profile_id}, Slot {slot_id}")
         
     def get_game_mods_path(self, game): return os.path.join(self.xxmi_path, self.game_data[game]["folder"], "Mods")

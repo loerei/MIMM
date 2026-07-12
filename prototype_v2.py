@@ -21,7 +21,7 @@ ICON_NONE = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCI
 ICON_SEARCH = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjExIiBjeT0iMTEiIHI9IjgiPjwvY2lyY2xlPjxsaW5lIHgxPSIyMSIgeTE9IjIxIiB4Mj0iMTYuNjUiIHkyPSIxNi42NSI+PC9saW5lPjwvc3ZnPg=="
 ICON_DOWNLOAD = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZHRoPSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMSAxNXY0YTIgMiAwIDAgMS0yIDJINWEyIDIgMCAwIDEtMi0ydi00Ij48L3BhdGg+PHBvbHlsaW5lIHBvaW50cz0iNyAxMCAxMiAxNSAxNyAxMCI+PC9wb2x5bGluZT48bGluZSB4MT0iMTIiIHkxPSIxNSIgeDI9IjEyIiB5Mj0iMyI+PC9saW5lPjwvc3ZnPg=="
 ICON_ADD_ALL = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxyZWN0IHg9IjMiIHk9IjMiIHdpZHRoPSI3IiBoZWlnaHQ9IjciPjwvcmVjdD48cmVjdCB4PSIxNCIgeT0iMyIgd2lkdGg9IjciIGhlaWdodD0iNyI+PC9yZWN0PjxyZWN0IHg9IjMiIHk9IjE0IiB3aWR0aD0iNyIgaGVpZ2h0PSI3Ij48L3JlY3Q+PGxpbmUgeDE9IjE3IiB5MT0iMTQiIHgyPSIxNyIgeTI9IjIxIj48L2xpbmU+PGxpbmUgeDE9IjE0IiB5MT0iMTcuNSIgeDI9IjIxIiB5Mj0iMTcuNSI+PC9saW5lPjwvc3ZnPg=="
-ICON_SETTINGS = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiPjwvY2lyY2xlPjxwYXRoIGQ9Ik0xOS40IDE1YTEuNjUgMS42NSAwIDAgMCAuMzMgMS44MmwuMDYuMDZhMiAyIDAgMSAxLTIuODMgMi44M2wtLjA2LS4wNmExLjY1IDEuNjUgMCAwIDAtMS4yLS4zM2ExLjY1IDEuNjUgMCAwIDAtMSAxLjUxVjIxYTIgMiAwIDAgMS00IDB2LS4wOUExLjY1IDEuNjUgMCAwIDAgOSAxOS40YTEuNjUgMS42NSAwIDAgMC0xLjgyLjMzbC0uMDYuMDZhMiAyIDAgMSAxLTIuODMtMi44M2wuMDYtLjA2YTEuNjUgMS42NSAwIDAgMCAuMzMtMS44MmExLjY1IDEuNjUgMCAwIDAtMS41MS0xSDNhMiAyIDAgMCAxIDAtNGguMDlBMS42NSAxLjY1IDAgMCAwIDQuNiA5YTEuNjUgMS42NSAwIDAgMC0uMzMtMS44MmwtLjA2LS4wNmEyIDIgMCAxIDEgMi44My0yLjgzbC4wNi4wNmExLjY1IDEuNjUgMCAwIDAgMS44Mi4zM0g5YTEuNjUgMS42NSAwIDAgMCAxLTEuNTFWM2EyIDIgMCAwIDEgNCAwdi4wOWExLjY1IDEuNjUgMCAwIDAgMSAxLjUxIDEuNjUgMS42NSAwIDAgMCAxLjgyLS4zM2wuMDYtLjA2YTIgMiAwIDEgMSAyLjgzIDIuODNsLS4wNi4wNmExLjY1IDEuNjUgMCAwIDAtLjMzIDEuODJWOWExLjY1IDEuNjUgMCAwIDAgMS41MSAxaC4wOWEyIDIgMCAwIDEgMCA0aC0uMDlhMS42NSAxLjY1IDAgMCAwLTEuNTEgMXoiPjwvcGF0aD48L3N2Zz4="
+ICON_SETTINGS = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiPjwvY2lyY2xlPjxwYXRoIGQ9Ik0xOS40IDE1YTEuNjUgMS42NSAwIDAgMCAuMzMgMS44MmwuMDYuMDZhMiAyIDAgMSAxLTIuODMgMi44M2wtLjA2LS4wNmExLjY1IDEuNjUgMCAwIDAtMS4yLS4zM2ExLjY1IDEuNjUgMCAwIDAtMSAxLjUxVjIxYTIgMiAwIDAgMS00IDB2LS4wOUExLjY1IDEuNjUgMCAwIDAgOSAxOS40YTEuNjUgMS42NSAwIDAgMC0xLjgyLjMzbC0uMDYuMDZhMiAyIDAgMSAxLTIuODMtMi44M2wuMDYtLjA2YTEuNjUgMS42NSAwIDAgMCAuMzMtMS44MmExLjY1IDEuNjUgMCAwIDAtMS41MS0xSDNhMiAyIDAgMCAxIDAtNGguMDlBMS42NSAxLjY1IDAgMCAwIDQuNiA5YTEuNjUgMS42NSAwIDAgMC0uMzMtMS44MmwtLjA2LS4wNmEyIDIgMCAxIDEgMi44My0yLjgzbC4wNi4wNmExLjY1IDEuNjUgMCAwIDAgMS44Mi4zM0g5YTEuNjUgMS42NSAwIDAgMCAxLTEuNTFWM2EyIDIgMCAwIDEgNCAwdi4wOWExLjY1IDEuNjUgMCAwIDAgMSAxLjUxIDEuNjUgMS42NSAwIDAgMCAxLjgyLS4zM2wuMDYtLjA2YTIgMiAwIDEgMSAyLjgzIDIuODNsLS4wNi4wNmExLjY1IDEuNjUgMCAwIDAtLjMzIDEuODJWOWExLjY1IDEuNjUgMCAwIDAgMS51MSAxaC4wOWEyIDIgMCAwIDEgMCA0aC0uMDlhMS42NSAxLjY1IDAgMCAwLTEuNTEgMXoiPjwvcGF0aD48L3N2Zz4="
 ICON_INFO = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEwIj48L2NpcmNsZT48bGluZSB4MT0iMTIiIHkxPSIxNiIgeDI9IjEyIiB5Mj0iMTIiPjwvbGluZT48bGluZSB4MT0iMTIiIHkxPSI4IiB4Mj0iMTIuMDEiIHkyPSI4Ij48L2xpbmU+PC9zdmc="
 
 def create_colored_icon(base64_svg, color, size=24):
@@ -297,11 +297,9 @@ class V2ModCard(QFrame):
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
         
-        # Consistent cool Gray/Silver accent border
         accent_color = "#cbd5e1"
         
         if self.is_active:
-            # Active glowing box border (Monochrome Black-Gray)
             pen = QPen(QColor(accent_color), 3)
             painter.setPen(pen)
             painter.drawPath(path)
@@ -319,6 +317,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.active_game = "Wuthering Waves"
+        self.active_category_filter = "Character"  # Filter between Character / Misc
         self.setWindowTitle("MIMM V2 - Monochromatic Unified Mod Manager")
         self.setGeometry(100, 100, 1380, 780)
         
@@ -433,7 +432,6 @@ class MainWindow(QMainWindow):
             btn.setCheckable(True)
             btn.setFixedHeight(40)
             
-            # Create SVG icon for button
             btn.setIcon(create_colored_icon(svg_icon, QColor("#94a3b8"), 18))
             btn.setIconSize(QSize(18, 18))
             
@@ -508,7 +506,6 @@ class MainWindow(QMainWindow):
         self.update_accent_color("#cbd5e1")
 
     def update_accent_color(self, color_hex):
-        # Update sidebar navigation active borders
         for btn in self.nav_buttons.values():
             btn.setStyleSheet(btn.styleSheet().replace("#cbd5e1", color_hex))
 
@@ -546,6 +543,45 @@ class MainWindow(QMainWindow):
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(15)
+
+        # Segmented Control for Category Selection: Characters / Misc
+        category_layout = QHBoxLayout()
+        category_layout.setSpacing(8)
+        
+        self.cat_char_btn = HoverButton("Characters")
+        self.cat_char_btn.setCheckable(True)
+        self.cat_char_btn.setChecked(True)
+        
+        self.cat_misc_btn = HoverButton("Misc / Others")
+        self.cat_misc_btn.setCheckable(True)
+        
+        for btn in [self.cat_char_btn, self.cat_misc_btn]:
+            btn.setFixedHeight(32)
+            btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #15161d;
+                    border: 1px solid #2d3748;
+                    border-radius: 6px;
+                    font-size: 9.5pt;
+                    font-weight: bold;
+                    color: #94a3b8;
+                }
+                QPushButton:hover {
+                    background-color: #202128;
+                    border-color: #cbd5e1;
+                    color: #ffffff;
+                }
+                QPushButton:checked {
+                    background-color: rgba(255, 255, 255, 0.08);
+                    border-color: #cbd5e1;
+                    color: #ffffff;
+                    border-bottom: 2px solid #cbd5e1;
+                }
+            """)
+            btn.clicked.connect(self.on_category_changed)
+            category_layout.addWidget(btn)
+            
+        left_layout.addLayout(category_layout)
 
         self.profile_search = QLineEdit()
         self.profile_search.setPlaceholderText("Search character profiles...")
@@ -604,7 +640,6 @@ class MainWindow(QMainWindow):
         
         right_top.addStretch()
         
-        # Link to browser with clean SVG globe icon
         find_more_btn = HoverButton("  Browse GameBanana")
         find_more_btn.setIcon(create_colored_icon(ICON_URL, QColor("#cbd5e1"), 16))
         find_more_btn.setIconSize(QSize(16, 16))
@@ -652,13 +687,28 @@ class MainWindow(QMainWindow):
     def add_profile_dialog(self):
         QMessageBox.information(self, "Add Profile", "Simulating 'Add Character Profile' flow. In the real app, this creates a new 3DMigoto folder mapping.")
 
+    def on_category_changed(self):
+        sender = self.sender()
+        self.cat_char_btn.setChecked(sender == self.cat_char_btn)
+        self.cat_misc_btn.setChecked(sender == self.cat_misc_btn)
+        
+        self.active_category_filter = "Character" if self.cat_char_btn.isChecked() else "Misc"
+        self.profile_search.setPlaceholderText(f"Search {self.active_category_filter.lower()} profiles...")
+        self.refresh_profiles()
+
     def refresh_profiles(self):
         self.profile_list.clear()
         
         if self.active_game == "Wuthering Waves":
-            profiles = ["Yangyang", "Yinlin", "Chisa", "Jinhsi", "Rover", "Mortefi"]
+            if self.active_category_filter == "Character":
+                profiles = ["Yangyang", "Yinlin", "Chisa", "Jinhsi", "Rover", "Mortefi"]
+            else:
+                profiles = ["Broadblade (Weapon)", "Sword (Weapon)", "Custom HUD", "Menu Interface", "Effect Particles"]
         else:
-            profiles = ["Amber", "Ayaka", "Raiden Shogun", "Ganyu", "Hu Tao", "Keqing"]
+            if self.active_category_filter == "Character":
+                profiles = ["Amber", "Ayaka", "Raiden Shogun", "Ganyu", "Hu Tao", "Keqing"]
+            else:
+                profiles = ["Claymore (Weapon)", "Bow (Weapon)", "Custom UI", "Paimon Pet", "Map Skins"]
             
         for name in profiles:
             item = QListWidgetItem(name)
@@ -674,7 +724,7 @@ class MainWindow(QMainWindow):
 
     def on_profile_selection_changed(self, current, previous):
         if not current:
-            self.active_profile_label.setText("No Character Selected")
+            self.active_profile_label.setText("No Profile Selected")
             return
             
         profile_name = current.text()
@@ -688,7 +738,7 @@ class MainWindow(QMainWindow):
         mods = [
             ("None (Deactivated)", "System Default", "#27272a", False),
             (f"{profile_name} Custom Outfit V1", "ModderPro", "#3f3f46", True),
-            (f"{profile_name} Fantasy recolor", "ArtistGuy", "#52525b", False)
+            (f"{profile_name} Alternative Style", "ArtistGuy", "#52525b", False)
         ]
         
         for name, creator, color, is_active in mods:
@@ -720,7 +770,7 @@ class MainWindow(QMainWindow):
         filters_layout.addWidget(self.browser_search)
 
         self.browser_char_filter = QComboBox()
-        self.browser_char_filter.addItem("All Characters")
+        self.browser_char_filter.addItem("All Categories")
         self.browser_char_filter.addItem("Yangyang")
         self.browser_char_filter.addItem("Yinlin")
         self.browser_char_filter.addItem("Chisa")

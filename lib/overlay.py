@@ -36,7 +36,7 @@ VK_CODES = {
     "clear": 0x0C,
     "space": 0x20,
 }
-MOD_ALT, MOD_NOREPEAT, WM_HOTKEY = 0x0001, 0x4000, 0x0312
+MOD_ALT, MOD_SHIFT, MOD_NOREPEAT, WM_HOTKEY = 0x0001, 0x0004, 0x4000, 0x0312
 
 def force_focus(window):
     if window is None: return
@@ -199,6 +199,7 @@ class DataManager:
 
 class HotkeyListener(QObject):
     hotkey_pressed = pyqtSignal(str)
+    hotkey_registered = pyqtSignal(str)
 
     def __init__(self, translator):
         super().__init__()
@@ -210,14 +211,40 @@ class HotkeyListener(QObject):
     def run(self):
         self.thread_id = threading.get_native_id()
         hotkey_id_counter = 1
+        
+        activation_keys_to_try = [
+            ("s", MOD_ALT | MOD_NOREPEAT, 0x53, "Alt+S"),
+            ("s", MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 0x53, "Alt+Shift+S"),
+            ("s", MOD_ALT | MOD_NOREPEAT, 0x58, "Alt+X"),
+            ("s", MOD_ALT | MOD_NOREPEAT, 0x46, "Alt+F"),
+        ]
+        
+        registered_activation_key = None
+        
         for key_name, vk_code in VK_CODES.items():
-            current_id = hotkey_id_counter
-            if not ctypes.windll.user32.RegisterHotKey(None, current_id, MOD_ALT | MOD_NOREPEAT, vk_code):
-                error_code = ctypes.windll.kernel32.GetLastError()
-                print(self.translator.translate("log_hotkey_register_error", key=key_name, code=error_code))
+            if key_name == "s":
+                for internal_name, mods, vk, display_str in activation_keys_to_try:
+                    current_id = hotkey_id_counter
+                    if ctypes.windll.user32.RegisterHotKey(None, current_id, mods, vk):
+                        print(f"Overlay activation hotkey registered successfully: {display_str}")
+                        self.id_to_key[current_id] = internal_name
+                        self.hotkey_registered.emit(display_str)
+                        registered_activation_key = display_str
+                        break
+                    else:
+                        error_code = ctypes.windll.kernel32.GetLastError()
+                        print(f"Failed to register activation key {display_str} (Error: {error_code})")
+                
+                if not registered_activation_key:
+                    print("ERROR: Could not register any overlay activation hotkey!")
             else:
-                print(self.translator.translate("log_hotkey_registered", key=f"Alt+{key_name.upper()}"))
-                self.id_to_key[current_id] = key_name
+                current_id = hotkey_id_counter
+                if not ctypes.windll.user32.RegisterHotKey(None, current_id, MOD_ALT | MOD_NOREPEAT, vk_code):
+                    error_code = ctypes.windll.kernel32.GetLastError()
+                    print(self.translator.translate("log_hotkey_register_error", key=key_name, code=error_code))
+                else:
+                    print(self.translator.translate("log_hotkey_registered", key=f"Alt+{key_name.upper()}"))
+                    self.id_to_key[current_id] = key_name
             hotkey_id_counter += 1
 
         try:
@@ -293,10 +320,11 @@ class ActiveWindowMonitor(QObject):
             self.game_lost.emit()
 
 class WelcomeMessageWidget(QWidget):
-    def __init__(self, translator, manager):
+    def __init__(self, translator, manager, activation_key="Alt+S"):
         super().__init__()
         self.translator = translator
         self.manager = manager
+        self.activation_key = activation_key
         self.setup_ui()
 
     def setup_ui(self):
@@ -363,7 +391,12 @@ class WelcomeMessageWidget(QWidget):
         painter.setFont(body_font)
         painter.setPen(QColor(230, 230, 230))
         body_rect = QRectF(content_x, panel_y + 80, content_width, 80)
-        painter.drawText(body_rect, int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap), self.translator.translate("welcome_text"))
+        
+        text = self.translator.translate("welcome_text")
+        if self.activation_key != "Alt+S":
+            text = text.replace("Alt+S", self.activation_key)
+            
+        painter.drawText(body_rect, int(Qt.AlignmentFlag.AlignLeft | Qt.TextFlag.TextWordWrap), text)
         prompt_font = QFont("Segoe UI", 11, italic=True)
         painter.setFont(prompt_font)
         painter.setPen(QColor(150, 150, 150))
@@ -1027,6 +1060,7 @@ class OverlayController(QObject):
         self.translator = translator
         self.data_manager = DataManager(translator)
         self.overlay_window = None
+        self.registered_activation_key = "Alt+S"
         self.current_game = None
         self.welcome_message_shown = False
         self.welcome_widget = None
@@ -1092,6 +1126,11 @@ class OverlayController(QObject):
     def setup_hotkey_listener(self):
         self.key_listener = HotkeyListener(self.translator)
         self.key_listener.hotkey_pressed.connect(self.on_hotkey_pressed)
+        
+        def on_registered(key_str):
+            self.registered_activation_key = key_str
+            
+        self.key_listener.hotkey_registered.connect(on_registered)
         self.key_listener.run()
 
     def on_game_detected(self, game_name):
@@ -1104,7 +1143,7 @@ class OverlayController(QObject):
 
     def show_welcome_message(self):
         if self.welcome_widget is None or not self.welcome_widget.isVisible():
-            self.welcome_widget = WelcomeMessageWidget(self.translator, self.manager)
+            self.welcome_widget = WelcomeMessageWidget(self.translator, self.manager, activation_key=self.registered_activation_key)
             self.welcome_widget.show()
             QApplication.setOverrideCursor(Qt.CursorShape.BlankCursor)
             QTimer.singleShot(50, lambda: force_focus(self.welcome_widget) if self.welcome_widget else None)

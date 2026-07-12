@@ -465,7 +465,7 @@ class MainWindow(QMainWindow):
         nav_layout.addStretch()
 
         # Launch Game Button (Black-Gray minimal design)
-        self.launch_btn = HoverButton("  LAUNCH GAME")
+        self.launch_btn = HoverButton("  LAUNCH XXMI")
         self.launch_btn.setIcon(create_colored_icon(ICON_NONE, QColor("#ffffff"), 18))
         self.launch_btn.setIconSize(QSize(18, 18))
         self.launch_btn.setFixedHeight(50)

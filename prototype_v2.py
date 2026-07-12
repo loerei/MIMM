@@ -7,16 +7,44 @@ from PyQt6.QtWidgets import (
     QListWidgetItem, QFrame, QGraphicsDropShadowEffect, QComboBox,
     QCheckBox, QProgressBar, QMessageBox
 )
-from PyQt6.QtCore import Qt, QSize, QPropertyAnimation, QEasingCurve, QPoint, QTimer, pyqtSignal, QRectF
+from PyQt6.QtCore import Qt, QSize, QPropertyAnimation, QEasingCurve, QPoint, QTimer, pyqtSignal, QRectF, QByteArray
 from PyQt6.QtGui import QColor, QIcon, QPixmap, QPainter, QBrush, QPainterPath, QPen, QFont
+from PyQt6.QtSvg import QSvgRenderer
+
+# SVG Icon Base64 Constants
+ICON_ADD = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxsaW5lIHgxPSIxMiIgeTE9IjUiIHgyPSIxMiIgeTI9IjE5Ii8+PGxpbmUgeDE9IjUiIHkxPSIxMiIgeDI9IjE5IiB5Mj0iMTIiLz48L3N2Zz4="
+ICON_EDIT = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0xMiAzSDVhMiAyIDAgMCAwLTIgMnYxNGEyIDIgMCAwIDAgMiAyaDE0YTIgMiAwIDAgMCAyLTJ2LTciLz48cGF0aCBkPSJNMTguMzcgMi42M2EyLjEyMSAyLjEyMSAwIDAgMSAzIDNMMTIgMTVsLTQgMSAxLTQgOS4zNy05LjM3eiIvPjwvc3ZnPg=="
+ICON_REMOVE = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0zIDZoMTgiLz48cGF0aCBkPSJNMTkgNnYxNGEyIDIgMCAwIDEtMiAySDdhMiAyIDAgMCAxLTItMlY2aDE0WiIvPjxwYXRoIGQ9Ik0xMCAxMXY2Ii8+PHBhdGggZD0iTTE0IDExdjYiLz48L3N2Zz4="
+ICON_URL = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEwIj48L2NpcmNsZT48bGluZSB4MT0iMiIgeTE9IjEyIiB4Mj0iMjIiIHkyPSIxMiI+PC9saW5lPjxwYXRoIGQ9Ik0xMiAyYTE1LjMgMTUuMyAwIDAgMSA0IDEwIDE1LjMgMTUuMyAwIDAgMS00IDEwIDE1LjMgMTUuMyAwIDAgMS00LTEwIDE1LjMgMTUuMyAwIDAgMSA0LTEweiI+PC9wYXRoPjwvc3ZnPg=="
+ICON_UPDATE = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwb2x5bGluZSBwb2ludHM9IjIzIDQgMjMgMTAgMTcgMTAiPjwvcG9seWxpbmU+PHBvbHlsaW5lIHBvaW50cz0iMSAyMCAxIDE0IDcgMTQiPjwvcG9seWxpbmU+PHBhdGggZD0iTTMuNTEgOWE5IDkgMCAwIDEgMTQuODUtMy4zNkwyMyAxME0xIDE0bDQuNjQgNC4zNkE5IDkgMCAwIDAgMjAuNDkgMTUiPjwvcGF0aD48L3N2Zz4="
+ICON_NONE = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEwIj48L2NpcmNsZT48bGluZSB4MT0iMTUiIHkxPSI5IiB4Mj0iOSIgeTI9IjE1Ij48L2xpbmU+PGxpbmUgeDE9IjkiIHkxPSI5IiB4Mj0iMTUiIHkyPSIxNSI+PC9saW5lPjwvc3ZnPg=="
+ICON_SEARCH = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjExIiBjeT0iMTEiIHI9IjgiPjwvY2lyY2xlPjxsaW5lIHgxPSIyMSIgeTE9IjIxIiB4Mj0iMTYuNjUiIHkyPSIxNi42NSI+PC9saW5lPjwvc3ZnPg=="
+ICON_DOWNLOAD = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZHRoPSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMSAxNXY0YTIgMiAwIDAgMS0yIDJINWEyIDIgMCAwIDEtMi0ydi00Ij48L3BhdGg+PHBvbHlsaW5lIHBvaW50cz0iNyAxMCAxMiAxNSAxNyAxMCI+PC9wb2x5bGluZT48bGluZSB4MT0iMTIiIHkxPSIxNSIgeDI9IjEyIiB5Mj0iMyI+PC9saW5lPjwvc3ZnPg=="
+ICON_ADD_ALL = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxyZWN0IHg9IjMiIHk9IjMiIHdpZHRoPSI3IiBoZWlnaHQ9IjciPjwvcmVjdD48cmVjdCB4PSIxNCIgeT0iMyIgd2lkdGg9IjciIGhlaWdodD0iNyI+PC9yZWN0PjxyZWN0IHg9IjMiIHk9IjE0IiB3aWR0aD0iNyIgaGVpZ2h0PSI3Ij48L3JlY3Q+PGxpbmUgeDE9IjE3IiB5MT0iMTQiIHgyPSIxNyIgeTI9IjIxIj48L2xpbmU+PGxpbmUgeDE9IjE0IiB5MT0iMTcuNSIgeDI9IjIxIiB5Mj0iMTcuNSI+PC9saW5lPjwvc3ZnPg=="
+ICON_SETTINGS = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjMiPjwvY2lyY2xlPjxwYXRoIGQ9Ik0xOS40IDE1YTEuNjUgMS42NSAwIDAgMCAuMzMgMS44MmwuMDYuMDZhMiAyIDAgMSAxLTIuODMgMi44M2wtLjA2LS4wNmExLjY1IDEuNjUgMCAwIDAtMS4yLS4zM2ExLjY1IDEuNjUgMCAwIDAtMSAxLjUxVjIxYTIgMiAwIDAgMS00IDB2LS4wOUExLjY1IDEuNjUgMCAwIDAgOSAxOS40YTEuNjUgMS42NSAwIDAgMC0xLjgyLjMzbC0uMDYuMDZhMiAyIDAgMSAxLTIuODMtMi44M2wuMDYtLjA2YTEuNjUgMS42NSAwIDAgMCAuMzMtMS44MmExLjY1IDEuNjUgMCAwIDAtMS41MS0xSDNhMiAyIDAgMCAxIDAtNGguMDlBMS42NSAxLjY1IDAgMCAwIDQuNiA5YTEuNjUgMS42NSAwIDAgMC0uMzMtMS44MmwtLjA2LS4wNmEyIDIgMCAxIDEgMi44My0yLjgzbC4wNi4wNmExLjY1IDEuNjUgMCAwIDAgMS44Mi4zM0g5YTEuNjUgMS42NSAwIDAgMCAxLTEuNTFWM2EyIDIgMCAwIDEgNCAwdi4wOWExLjY1IDEuNjUgMCAwIDAgMSAxLjUxIDEuNjUgMS42NSAwIDAgMCAxLjgyLS4zM2wuMDYtLjA2YTIgMiAwIDEgMSAyLjgzIDIuODNsLS4wNi4wNmExLjY1IDEuNjUgMCAwIDAtLjMzIDEuODJWOWExLjY1IDEuNjUgMCAwIDAgMS41MSAxaC4wOWEyIDIgMCAwIDEgMCA0aC0uMDlhMS42NSAxLjY1IDAgMCAwLTEuNTEgMXoiPjwvcGF0aD48L3N2Zz4="
+ICON_INFO = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEwIj48L2NpcmNsZT48bGluZSB4MT0iMTIiIHkxPSIxNiIgeDI9IjEyIiB5Mj0iMTIiPjwvbGluZT48bGluZSB4MT0iMTIiIHkxPSI4IiB4Mj0iMTIuMDEiIHkyPSI4Ij48L2xpbmU+PC9zdmc="
+
+def create_colored_icon(base64_svg, color, size=24):
+    try:
+        svg_data = base64.b64decode(base64_svg)
+        svg_str = svg_data.decode('utf-8')
+        colored_svg_str = svg_str.replace('currentColor', color.name())
+        qt_svg_data = QByteArray(colored_svg_str.encode('utf-8'))
+        renderer = QSvgRenderer(qt_svg_data)
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        return QIcon(pixmap)
+    except Exception as e:
+        print(f"Error loading SVG icon: {e}")
+        return QIcon()
 
 class HoverButton(QPushButton):
-    def __init__(self, text="", icon_path="", parent=None):
+    def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        if icon_path and os.path.exists(icon_path):
-            self.setIcon(QIcon(icon_path))
-            self.setIconSize(QSize(24, 24))
 
 class CollapsibleGameSidebar(QWidget):
     game_changed = pyqtSignal(str)  # Emits game name on selection
@@ -35,14 +63,14 @@ class CollapsibleGameSidebar(QWidget):
         # Title/Logo
         self.logo_label = QLabel("M")
         self.logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.logo_label.setStyleSheet("font-size: 20pt; font-weight: 900; color: #3b82f6; margin-bottom: 20px;")
+        self.logo_label.setStyleSheet("font-size: 20pt; font-weight: 900; color: #cbd5e1; margin-bottom: 20px;")
         self.layout.addWidget(self.logo_label)
 
-        # Game Buttons
+        # Game Buttons (Black-Gray theme accents)
         self.game_buttons = {}
         games = [
-            ("Genshin Impact", "GI", "#3b82f6"),
-            ("Wuthering Waves", "WW", "#a855f7")
+            ("Genshin Impact", "GI", "#94a3b8"),
+            ("Wuthering Waves", "WW", "#cbd5e1")
         ]
 
         for name, short, color in games:
@@ -56,7 +84,7 @@ class CollapsibleGameSidebar(QWidget):
                 QPushButton {{
                     background-color: #15161d;
                     color: #94a3b8;
-                    border: 2px solid #1e293b;
+                    border: 2px solid #2d3748;
                     border-radius: 25px;
                     font-weight: bold;
                     font-size: 11pt;
@@ -66,10 +94,10 @@ class CollapsibleGameSidebar(QWidget):
                     color: #ffffff;
                 }}
                 QPushButton:checked {{
-                    background-color: {color};
+                    background-color: #27272a;
                     border-color: {color};
                     color: #ffffff;
-                    border-radius: 15px;
+                    border-radius: 12px;
                 }}
             """)
             btn.clicked.connect(self.on_game_btn_clicked)
@@ -100,7 +128,6 @@ class CollapsibleGameSidebar(QWidget):
         self.animation.start()
         self.animation_max.start()
         
-        # Expand buttons text
         for name, btn in self.game_buttons.items():
             btn.setText(f"  {name}")
             btn.setFixedSize(200, 50)
@@ -119,7 +146,6 @@ class CollapsibleGameSidebar(QWidget):
         self.animation.start()
         self.animation_max.start()
         
-        # Shrink buttons text back to initials
         for name, btn in self.game_buttons.items():
             btn.setText(btn.property("short"))
             btn.setFixedSize(50, 50)
@@ -166,7 +192,6 @@ class V2ModCard(QFrame):
         self.img_label.setFixedSize(264, 130)
         self.img_label.setStyleSheet(f"background-color: {thumbnail_color}; border-radius: 8px;")
         
-        # Optional Icon overlay for API/GameBanana
         if self.is_api:
             self.img_label.setText("🔗 API Mod")
             self.img_label.setStyleSheet(f"background-color: {thumbnail_color}; border-radius: 8px; font-weight: bold; color: #ffffff;")
@@ -189,7 +214,7 @@ class V2ModCard(QFrame):
         self.overlay.setGeometry(8, 146, 264, 66)
         self.overlay.setStyleSheet("""
             QFrame {
-                background-color: rgba(15, 16, 21, 0.9);
+                background-color: rgba(15, 16, 21, 0.95);
                 border: 1px solid rgba(255, 255, 255, 0.08);
                 border-radius: 8px;
             }
@@ -206,26 +231,30 @@ class V2ModCard(QFrame):
         overlay_layout.setContentsMargins(10, 5, 10, 5)
         overlay_layout.setSpacing(10)
 
-        # Action Buttons inside Overlay
-        self.edit_btn = HoverButton("📝")
+        # SVG action buttons
+        self.edit_btn = HoverButton()
         self.edit_btn.setToolTip("Edit Info")
         self.edit_btn.setFixedSize(32, 32)
+        self.edit_btn.setIcon(create_colored_icon(ICON_EDIT, QColor("#94a3b8"), 18))
         self.edit_btn.clicked.connect(self.edit_clicked.emit)
 
-        self.url_btn = HoverButton("🌐")
+        self.url_btn = HoverButton()
         self.url_btn.setToolTip("Open Mod Webpage")
         self.url_btn.setFixedSize(32, 32)
+        self.url_btn.setIcon(create_colored_icon(ICON_URL, QColor("#94a3b8"), 18))
         self.url_btn.clicked.connect(self.url_clicked.emit)
 
-        self.update_btn = HoverButton("🔄")
+        self.update_btn = HoverButton()
         self.update_btn.setToolTip("Check Update")
         self.update_btn.setFixedSize(32, 32)
         self.update_btn.setEnabled(self.is_api)
+        self.update_btn.setIcon(create_colored_icon(ICON_UPDATE, QColor("#94a3b8"), 18))
         self.update_btn.clicked.connect(self.update_clicked.emit)
 
-        self.delete_btn = HoverButton("🗑️")
+        self.delete_btn = HoverButton()
         self.delete_btn.setToolTip("Delete Mod")
         self.delete_btn.setFixedSize(32, 32)
+        self.delete_btn.setIcon(create_colored_icon(ICON_REMOVE, QColor("#94a3b8"), 18))
         self.delete_btn.clicked.connect(self.delete_clicked.emit)
 
         for btn in [self.edit_btn, self.url_btn, self.update_btn, self.delete_btn]:
@@ -239,7 +268,6 @@ class V2ModCard(QFrame):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            # If they didn't click inside the overlay buttons, toggle selection
             pos = event.position().toPoint()
             if not self.overlay.geometry().contains(pos) or not self.overlay.isVisible():
                 self.clicked.emit()
@@ -248,7 +276,6 @@ class V2ModCard(QFrame):
     def enterEvent(self, event):
         self.is_hovered = True
         self.overlay.show()
-        # Slide animation for overlay
         self.anim = QPropertyAnimation(self.overlay, b"pos")
         self.anim.setDuration(150)
         self.anim.setStartValue(QPoint(8, 220))
@@ -267,27 +294,22 @@ class V2ModCard(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         
-        # Border box path
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
         
-        # Dynamic active border color matching game selection
-        accent_color = "#3b82f6" if self.window().active_game == "Genshin Impact" else "#a855f7"
+        # Consistent cool Gray/Silver accent border
+        accent_color = "#cbd5e1"
         
         if self.is_active:
-            # Active glowing box border
+            # Active glowing box border (Monochrome Black-Gray)
             pen = QPen(QColor(accent_color), 3)
             painter.setPen(pen)
             painter.drawPath(path)
-            
-            # Glowing backdrop aura
-            painter.fillPath(path, QBrush(QColor(accent_color).lighter(120)))
         else:
-            # Regular box background and border
-            bg_color = QColor("#1e1e24") if self.is_hovered else QColor("#15161d")
+            bg_color = QColor("#202128") if self.is_hovered else QColor("#15161d")
             painter.fillPath(path, QBrush(bg_color))
             
-            border_color = QColor(accent_color).darker(150) if self.is_hovered else QColor("#2d3748")
+            border_color = QColor("#4b5563") if self.is_hovered else QColor("#2d3748")
             pen = QPen(border_color, 1.5)
             painter.setPen(pen)
             painter.drawPath(path)
@@ -297,20 +319,20 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.active_game = "Wuthering Waves"
-        self.setWindowTitle("MIMM V2 - Unified Launcher & Mod Manager")
+        self.setWindowTitle("MIMM V2 - Monochromatic Unified Mod Manager")
         self.setGeometry(100, 100, 1380, 780)
         
-        # Setup Core QSS Theme
+        # Setup Core QSS Theme - OLED Black and Slate Gray
         self.setStyleSheet("""
             QMainWindow {
-                background-color: #0a0b0d;
+                background-color: #08090a;
             }
             QWidget {
-                color: #f8fafc;
+                color: #e2e8f0;
                 font-family: 'Segoe UI', 'Outfit', sans-serif;
             }
             QFrame#SidebarMenu {
-                background-color: #0f1015;
+                background-color: #0f1014;
                 border-right: 1px solid #1e293b;
             }
             QLineEdit {
@@ -321,7 +343,7 @@ class MainWindow(QMainWindow):
                 color: #ffffff;
             }
             QLineEdit:focus {
-                border-color: #3b82f6;
+                border-color: #94a3b8;
             }
             QListWidget {
                 background-color: transparent;
@@ -336,13 +358,13 @@ class MainWindow(QMainWindow):
                 margin-bottom: 8px;
             }
             QListWidget::item:hover {
-                background-color: #1e1e24;
-                border-color: #4a5568;
+                background-color: #202128;
+                border-color: #4b5563;
             }
             QListWidget::item:selected {
-                background-color: #3b82f6;
+                background-color: #27272a;
                 color: #ffffff;
-                border-color: #3b82f6;
+                border-color: #94a3b8;
             }
             QComboBox {
                 background-color: #15161d;
@@ -350,6 +372,25 @@ class MainWindow(QMainWindow):
                 border-radius: 8px;
                 padding: 6px;
                 color: #ffffff;
+            }
+            QScrollBar:vertical {
+                border: none;
+                background-color: #08090a;
+                width: 8px;
+                margin: 0px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical {
+                background-color: #4b5563;
+                min-height: 20px;
+                border-radius: 4px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background-color: #94a3b8;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+                border: none;
+                background: none;
             }
         """)
 
@@ -378,19 +419,24 @@ class MainWindow(QMainWindow):
         self.game_title.setStyleSheet("font-size: 14pt; font-weight: bold; color: #ffffff; margin-bottom: 15px;")
         nav_layout.addWidget(self.game_title)
 
-        # Nav Buttons
+        # Nav Buttons with clean SVG icons
         self.nav_buttons = {}
         menus = [
-            ("📁 Mod Manager", "manager"),
-            ("🌐 Mod Browser", "browser"),
-            ("⚙️ Settings", "settings"),
-            ("ℹ️ Info", "info")
+            ("Mod Manager", "manager", ICON_ADD_ALL),
+            ("Mod Browser", "browser", ICON_SEARCH),
+            ("Settings", "settings", ICON_SETTINGS),
+            ("Info", "info", ICON_INFO)
         ]
 
-        for label, view_id in menus:
-            btn = HoverButton(label)
+        for label, view_id, svg_icon in menus:
+            btn = HoverButton(f"   {label}")
             btn.setCheckable(True)
             btn.setFixedHeight(40)
+            
+            # Create SVG icon for button
+            btn.setIcon(create_colored_icon(svg_icon, QColor("#94a3b8"), 18))
+            btn.setIconSize(QSize(18, 18))
+            
             btn.setStyleSheet("""
                 QPushButton {
                     background-color: transparent;
@@ -398,7 +444,7 @@ class MainWindow(QMainWindow):
                     border: none;
                     border-radius: 6px;
                     text-align: left;
-                    padding-left: 10px;
+                    padding-left: 12px;
                     font-size: 10.5pt;
                 }
                 QPushButton:hover {
@@ -406,9 +452,10 @@ class MainWindow(QMainWindow):
                     color: #ffffff;
                 }
                 QPushButton:checked {
-                    background-color: rgba(59, 130, 246, 0.15);
-                    color: #3b82f6;
+                    background-color: rgba(255, 255, 255, 0.08);
+                    color: #f1f5f9;
                     font-weight: bold;
+                    border-left: 3px solid #cbd5e1;
                 }
             """)
             btn.clicked.connect(self.on_nav_clicked)
@@ -419,22 +466,26 @@ class MainWindow(QMainWindow):
 
         nav_layout.addStretch()
 
-        # Launch Game Button
-        self.launch_btn = HoverButton("🚀 LAUNCH GAME")
+        # Launch Game Button (Black-Gray minimal design)
+        self.launch_btn = HoverButton("  LAUNCH GAME")
+        self.launch_btn.setIcon(create_colored_icon(ICON_NONE, QColor("#ffffff"), 18))
+        self.launch_btn.setIconSize(QSize(18, 18))
         self.launch_btn.setFixedHeight(50)
         self.launch_btn.setStyleSheet("""
             QPushButton {
-                background-color: #22c55e;
+                background-color: #27272a;
                 color: #ffffff;
+                border: 1px solid #3f3f46;
                 border-radius: 8px;
                 font-weight: bold;
                 font-size: 11pt;
             }
             QPushButton:hover {
-                background-color: #16a34a;
+                background-color: #3f3f46;
+                border-color: #cbd5e1;
             }
             QPushButton:pressed {
-                background-color: #15803d;
+                background-color: #18181b;
             }
         """)
         self.launch_btn.clicked.connect(self.launch_game)
@@ -454,25 +505,19 @@ class MainWindow(QMainWindow):
 
         self.workspace.setCurrentIndex(0)
         
-        # Apply WW active highlight color initially
-        self.update_accent_color("#a855f7")
+        self.update_accent_color("#cbd5e1")
 
     def update_accent_color(self, color_hex):
-        self.nav_buttons["manager"].setStyleSheet(self.nav_buttons["manager"].styleSheet().replace("#3b82f6", color_hex).replace("rgba(59, 130, 246, 0.15)", f"rgba({QColor(color_hex).red()}, {QColor(color_hex).green()}, {QColor(color_hex).blue()}, 0.15)"))
-        self.nav_buttons["browser"].setStyleSheet(self.nav_buttons["browser"].styleSheet().replace("#3b82f6", color_hex).replace("rgba(59, 130, 246, 0.15)", f"rgba({QColor(color_hex).red()}, {QColor(color_hex).green()}, {QColor(color_hex).blue()}, 0.15)"))
-        self.nav_buttons["settings"].setStyleSheet(self.nav_buttons["settings"].styleSheet().replace("#3b82f6", color_hex).replace("rgba(59, 130, 246, 0.15)", f"rgba({QColor(color_hex).red()}, {QColor(color_hex).green()}, {QColor(color_hex).blue()}, 0.15)"))
-        self.nav_buttons["info"].setStyleSheet(self.nav_buttons["info"].styleSheet().replace("#3b82f6", color_hex).replace("rgba(59, 130, 246, 0.15)", f"rgba({QColor(color_hex).red()}, {QColor(color_hex).green()}, {QColor(color_hex).blue()}, 0.15)"))
-        
+        # Update sidebar navigation active borders
+        for btn in self.nav_buttons.values():
+            btn.setStyleSheet(btn.styleSheet().replace("#cbd5e1", color_hex))
+
     def on_game_changed(self, game_name):
         self.active_game = game_name
         self.game_title.setText(game_name)
-        accent = "#3b82f6" if game_name == "Genshin Impact" else "#a855f7"
+        accent = "#94a3b8" if game_name == "Genshin Impact" else "#cbd5e1"
         self.update_accent_color(accent)
-        
-        # Refresh Manager Profiles
         self.refresh_profiles()
-        
-        # Trigger UI update repaint
         self.update()
 
     def on_nav_clicked(self):
@@ -503,7 +548,7 @@ class MainWindow(QMainWindow):
         left_layout.setSpacing(15)
 
         self.profile_search = QLineEdit()
-        self.profile_search.setPlaceholderText("🔎 Search character profiles...")
+        self.profile_search.setPlaceholderText("Search character profiles...")
         self.profile_search.textChanged.connect(self.filter_profiles)
         left_layout.addWidget(self.profile_search)
 
@@ -511,15 +556,37 @@ class MainWindow(QMainWindow):
         self.profile_list.currentItemChanged.connect(self.on_profile_selection_changed)
         left_layout.addWidget(self.profile_list)
         
-        # Actions for profiles
+        # Profile action buttons with clean SVG icons
         actions_layout = QHBoxLayout()
-        add_prof_btn = HoverButton("➕ Add")
+        add_prof_btn = HoverButton("  Add")
+        add_prof_btn.setIcon(create_colored_icon(ICON_ADD, QColor("#cbd5e1"), 16))
+        add_prof_btn.setIconSize(QSize(16, 16))
         add_prof_btn.clicked.connect(self.add_profile_dialog)
-        edit_prof_btn = HoverButton("✏️ Edit")
-        del_prof_btn = HoverButton("❌ Delete")
-        actions_layout.addWidget(add_prof_btn)
-        actions_layout.addWidget(edit_prof_btn)
-        actions_layout.addWidget(del_prof_btn)
+        
+        edit_prof_btn = HoverButton("  Edit")
+        edit_prof_btn.setIcon(create_colored_icon(ICON_EDIT, QColor("#cbd5e1"), 16))
+        edit_prof_btn.setIconSize(QSize(16, 16))
+        
+        del_prof_btn = HoverButton("  Delete")
+        del_prof_btn.setIcon(create_colored_icon(ICON_REMOVE, QColor("#f87171"), 16))
+        del_prof_btn.setIconSize(QSize(16, 16))
+
+        for btn in [add_prof_btn, edit_prof_btn, del_prof_btn]:
+            btn.setFixedHeight(34)
+            btn.setStyleSheet("""
+                QPushButton {
+                    background-color: #15161d;
+                    border: 1px solid #2d3748;
+                    border-radius: 6px;
+                    font-size: 9.5pt;
+                }
+                QPushButton:hover {
+                    background-color: #202128;
+                    border-color: #4b5563;
+                }
+            """)
+            actions_layout.addWidget(btn)
+            
         left_layout.addLayout(actions_layout)
 
         layout.addWidget(left_panel)
@@ -530,7 +597,6 @@ class MainWindow(QMainWindow):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(15)
 
-        # Top Bar inside right panel
         right_top = QHBoxLayout()
         self.active_profile_label = QLabel("No Character Selected")
         self.active_profile_label.setStyleSheet("font-size: 14pt; font-weight: bold; color: #ffffff;")
@@ -538,7 +604,10 @@ class MainWindow(QMainWindow):
         
         right_top.addStretch()
         
-        find_more_btn = HoverButton("🔗 Browse Mods on GameBanana")
+        # Link to browser with clean SVG globe icon
+        find_more_btn = HoverButton("  Browse GameBanana")
+        find_more_btn.setIcon(create_colored_icon(ICON_URL, QColor("#cbd5e1"), 16))
+        find_more_btn.setIconSize(QSize(16, 16))
         find_more_btn.setStyleSheet("""
             QPushButton {
                 background-color: rgba(255, 255, 255, 0.05);
@@ -546,9 +615,11 @@ class MainWindow(QMainWindow):
                 border-radius: 6px;
                 padding: 6px 12px;
                 font-weight: bold;
+                font-size: 9.5pt;
             }
             QPushButton:hover {
                 background-color: rgba(255, 255, 255, 0.1);
+                border-color: #4b5563;
             }
         """)
         find_more_btn.clicked.connect(self.go_to_browser_for_character)
@@ -556,9 +627,9 @@ class MainWindow(QMainWindow):
 
         right_layout.addLayout(right_top)
 
-        # Mods Grid Container
+        # Mods Grid
         self.mods_scroll = QFrame()
-        self.mods_scroll.setStyleSheet("background-color: #0b0c10; border-radius: 12px; border: 1px solid #1e293b;")
+        self.mods_scroll.setStyleSheet("background-color: #0a0b0d; border-radius: 12px; border: 1px solid #2d3748;")
         self.mods_grid_layout = QHBoxLayout(self.mods_scroll)
         self.mods_grid_layout.setContentsMargins(15, 15, 15, 15)
         self.mods_grid_layout.setSpacing(15)
@@ -568,8 +639,6 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(right_panel)
         self.workspace.addWidget(widget)
-        
-        # Initial populate
         self.refresh_profiles()
 
     def go_to_browser_for_character(self):
@@ -586,7 +655,6 @@ class MainWindow(QMainWindow):
     def refresh_profiles(self):
         self.profile_list.clear()
         
-        # Load mock profiles
         if self.active_game == "Wuthering Waves":
             profiles = ["Yangyang", "Yinlin", "Chisa", "Jinhsi", "Rover", "Mortefi"]
         else:
@@ -612,18 +680,15 @@ class MainWindow(QMainWindow):
         profile_name = current.text()
         self.active_profile_label.setText(f"Active Mods for: {profile_name}")
         
-        # Recreate mock mod grid cards
-        # Clear layout
         while self.mods_grid_layout.count() > 0:
             child = self.mods_grid_layout.takeAt(0)
             if child.widget():
                 child.widget().deleteLater()
                 
-        # Generate mock mod list
         mods = [
-            ("None (Deactivated)", "System Default", "#1e293b", False),
-            (f"{profile_name} Custom Outfit V1", "ModderPro", "#047857", True),
-            (f"{profile_name} Fantasy recolor", "ArtistGuy", "#7c3aed", False)
+            ("None (Deactivated)", "System Default", "#27272a", False),
+            (f"{profile_name} Custom Outfit V1", "ModderPro", "#3f3f46", True),
+            (f"{profile_name} Fantasy recolor", "ArtistGuy", "#52525b", False)
         ]
         
         for name, creator, color, is_active in mods:
@@ -632,7 +697,6 @@ class MainWindow(QMainWindow):
             self.mods_grid_layout.addWidget(card)
 
     def on_mod_card_clicked(self, clicked_card):
-        # Deselect others
         for i in range(self.mods_grid_layout.count()):
             widget = self.mods_grid_layout.itemAt(i).widget()
             if isinstance(widget, V2ModCard):
@@ -646,17 +710,15 @@ class MainWindow(QMainWindow):
 
         # Filters Bar at Top
         filters_bar = QFrame()
-        filters_bar.setStyleSheet("background-color: #101115; border-radius: 8px; padding: 8px; border: 1px solid #1e293b;")
+        filters_bar.setStyleSheet("background-color: #101115; border-radius: 8px; padding: 8px; border: 1px solid #2d3748;")
         filters_layout = QHBoxLayout(filters_bar)
         filters_layout.setContentsMargins(10, 10, 10, 10)
         filters_layout.setSpacing(15)
 
-        # Search
         self.browser_search = QLineEdit()
-        self.browser_search.setPlaceholderText("🔍 Search GameBanana mods...")
+        self.browser_search.setPlaceholderText("Search GameBanana mods...")
         filters_layout.addWidget(self.browser_search)
 
-        # Character/Profile filter
         self.browser_char_filter = QComboBox()
         self.browser_char_filter.addItem("All Characters")
         self.browser_char_filter.addItem("Yangyang")
@@ -665,39 +727,35 @@ class MainWindow(QMainWindow):
         self.browser_char_filter.addItem("Jinhsi")
         filters_layout.addWidget(self.browser_char_filter)
 
-        # Sorting
         self.browser_sort = QComboBox()
         self.browser_sort.addItem("Most Liked")
         self.browser_sort.addItem("Most Downloaded")
         self.browser_sort.addItem("Newest")
         filters_layout.addWidget(self.browser_sort)
 
-        # NSFW Toggle
         nsfw_checkbox = QCheckBox("Show NSFW")
         nsfw_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
         filters_layout.addWidget(nsfw_checkbox)
 
         layout.addWidget(filters_bar)
 
-        # Browser Results Grid
+        # Browser Grid Container
         results_panel = QFrame()
-        results_panel.setStyleSheet("background-color: #0b0c10; border-radius: 12px; border: 1px solid #1e293b;")
+        results_panel.setStyleSheet("background-color: #0a0b0d; border-radius: 12px; border: 1px solid #2d3748;")
         self.browser_grid = QHBoxLayout(results_panel)
         self.browser_grid.setContentsMargins(15, 15, 15, 15)
         self.browser_grid.setSpacing(15)
         self.browser_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
 
-        # Add some mock GameBanana download cards
+        # Add mock mod cards with SVG download button trigger
         mock_api_mods = [
-            ("Cyberpunk Yinlin Suit", "GamerX", "#b91c1c"),
-            ("Swimsuit Yangyang Mod", "ModFan", "#0369a1"),
-            ("Chisa Goth Dress Redesign", "Vampy", "#4d7c0f")
+            ("Cyberpunk Yinlin Suit", "GamerX", "#27272a"),
+            ("Swimsuit Yangyang Mod", "ModFan", "#3f3f46"),
+            ("Chisa Goth Dress Redesign", "Vampy", "#52525b")
         ]
 
         for title, author, color in mock_api_mods:
             card = V2ModCard(title, f"GameBanana ({author})", color, is_active=False, is_api=True)
-            
-            # Setup interactive simulation of downloads
             card.clicked.connect(lambda t=title, a=author, c=color: self.simulate_mod_download(t, a, c))
             self.browser_grid.addWidget(card)
 
@@ -705,7 +763,6 @@ class MainWindow(QMainWindow):
         self.workspace.addWidget(widget)
 
     def simulate_mod_download(self, title, author, color):
-        # Trigger dynamic download progress
         dialog = QMessageBox(self)
         dialog.setWindowTitle("Downloading Mod")
         dialog.setText(f"Preparing download for '{title}'...")
@@ -715,7 +772,7 @@ class MainWindow(QMainWindow):
         progress.setGeometry(10, 40, 260, 25)
         progress.setStyleSheet("""
             QProgressBar { background-color: rgba(255, 255, 255, 0.1); border: none; border-radius: 3px; text-align: center; } 
-            QProgressBar::chunk { background-color: #22c55e; border-radius: 3px; }
+            QProgressBar::chunk { background-color: #cbd5e1; border-radius: 3px; }
         """)
         
         dialog.show()
@@ -765,8 +822,8 @@ class MainWindow(QMainWindow):
         save_btn.setFixedHeight(40)
         save_btn.setFixedWidth(200)
         save_btn.setStyleSheet("""
-            QPushButton { background-color: #3b82f6; border-radius: 6px; font-weight: bold; }
-            QPushButton:hover { background-color: #2563eb; }
+            QPushButton { background-color: #27272a; border: 1px solid #3f3f46; border-radius: 6px; font-weight: bold; }
+            QPushButton:hover { background-color: #3f3f46; border-color: #cbd5e1; }
         """)
         layout.addWidget(save_btn)
 
@@ -796,8 +853,8 @@ class MainWindow(QMainWindow):
         support_btn.setFixedHeight(40)
         support_btn.setFixedWidth(200)
         support_btn.setStyleSheet("""
-            QPushButton { background-color: #f96854; border-radius: 6px; font-weight: bold; color: #ffffff; }
-            QPushButton:hover { background-color: #e85b46; }
+            QPushButton { background-color: #27272a; border: 1px solid #3f3f46; border-radius: 6px; font-weight: bold; }
+            QPushButton:hover { background-color: #3f3f46; border-color: #cbd5e1; }
         """)
         layout.addWidget(support_btn)
 

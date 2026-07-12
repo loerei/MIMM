@@ -14,6 +14,7 @@ except ImportError:
     patoolib = None
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal, QSize
+from PyQt6.sip import isdeleted
 
 # Apply silent run patch for patoolib on Windows
 if sys.platform == "win32" and patoolib:
@@ -252,6 +253,15 @@ class DownloadQueueManager(QObject):
         self.queue = [] # List of DownloadJob
         self.panel = None # To be initialized in ModManager
 
+    def _get_active_panel(self):
+        if self.panel:
+            try:
+                if not isdeleted(self.panel):
+                    return self.panel
+            except RuntimeError:
+                pass
+        return None
+
     def add_job(self, download_url, name, profile_name, mod_data, file_data, is_upgrade=False) -> str:
         for job in self.queue:
             if job.download_url == download_url:
@@ -263,8 +273,9 @@ class DownloadQueueManager(QObject):
         job = DownloadJob(mod_id, name, download_url, profile_name, mod_data, file_data, is_upgrade)
         self.queue.append(job)
         
-        if self.panel:
-            self.panel.add_job_ui(mod_id, name)
+        panel = self._get_active_panel()
+        if panel:
+            panel.add_job_ui(mod_id, name)
             
         self.job_state_changed.emit(mod_id, "Queued", 0)
         self.process_queue()
@@ -285,8 +296,9 @@ class DownloadQueueManager(QObject):
     def start_job(self, job):
         job.status = "Downloading"
         self.job_state_changed.emit(job.mod_id, "Downloading", job.percent)
-        if self.panel:
-            self.panel.update_job_status(job.mod_id, "Downloading")
+        panel = self._get_active_panel()
+        if panel:
+            panel.update_job_status(job.mod_id, "Downloading")
             
         thread = DownloadThread(job.download_url, job.temp_file_path, job.part_paths, self)
         job.thread = thread
@@ -301,8 +313,9 @@ class DownloadQueueManager(QObject):
             if job.mod_id == mod_id:
                 job.percent = percent
                 self.job_state_changed.emit(mod_id, "Downloading", percent)
-                if self.panel:
-                    self.panel.update_job_progress(mod_id, percent)
+                panel = self._get_active_panel()
+                if panel:
+                    panel.update_job_progress(mod_id, percent)
                 break
 
     def on_job_finished(self, mod_id, success, temp_file_path):
@@ -317,8 +330,9 @@ class DownloadQueueManager(QObject):
                 if success:
                     job.status = "Completed"
                     self.job_state_changed.emit(mod_id, "Completed", 100)
-                    if self.panel:
-                        self.panel.update_job_status(mod_id, "Completed")
+                    panel = self._get_active_panel()
+                    if panel:
+                        panel.update_job_status(mod_id, "Completed")
                     
                     self.install_finished_job(job)
                     job_to_remove = job
@@ -326,13 +340,15 @@ class DownloadQueueManager(QObject):
                     if job._is_paused:
                         job.status = "Paused"
                         self.job_state_changed.emit(mod_id, "Paused", job.percent)
-                        if self.panel:
-                            self.panel.update_job_status(mod_id, "Paused")
+                        panel = self._get_active_panel()
+                        if panel:
+                            panel.update_job_status(mod_id, "Paused")
                     else:
                         job.status = "Failed"
                         self.job_state_changed.emit(mod_id, "Failed", 0)
-                        if self.panel:
-                            self.panel.update_job_status(mod_id, "Failed")
+                        panel = self._get_active_panel()
+                        if panel:
+                            panel.update_job_status(mod_id, "Failed")
                         self.manager.show_message(
                             self.manager.translator.translate("title_download_error"),
                             self.manager.translator.translate("msg_download_failed", e="Download failed or was interrupted."),
@@ -343,8 +359,9 @@ class DownloadQueueManager(QObject):
                 
         if job_to_remove:
             self.queue.remove(job_to_remove)
-            if self.panel:
-                self.panel.remove_job_ui(mod_id)
+            panel = self._get_active_panel()
+            if panel:
+                panel.remove_job_ui(mod_id)
                 
         self.process_queue()
 
@@ -378,8 +395,9 @@ class DownloadQueueManager(QObject):
                     job.status = "Queued"
                     job._is_paused = False
                     self.job_state_changed.emit(mod_id, "Queued", job.percent)
-                    if self.panel:
-                        self.panel.update_job_status(mod_id, "Queued")
+                    panel = self._get_active_panel()
+                    if panel:
+                        panel.update_job_status(mod_id, "Queued")
                 break
         self.process_queue()
 
@@ -393,8 +411,9 @@ class DownloadQueueManager(QObject):
                 break
         if job_to_remove:
             self.queue.remove(job_to_remove)
-            if self.panel:
-                self.panel.remove_job_ui(mod_id)
+            panel = self._get_active_panel()
+            if panel:
+                panel.remove_job_ui(mod_id)
         self.job_state_changed.emit(mod_id, "Cancelled", 0)
         self.process_queue()
 

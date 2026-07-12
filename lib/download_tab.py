@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QListWidget, QListWidgetItem, QDialog, QCheckBox, QComboBox, QSizePolicy,
     QProgressBar, QListView, QMessageBox, QFrame,
 )
+from PyQt6.sip import isdeleted
 from PyQt6.QtCore import (
     Qt, QSize, QUrl, QTimer, pyqtSignal, QThreadPool, QRectF, QObject, QRunnable, QEvent, pyqtProperty, QPropertyAnimation, QByteArray, QEasingCurve, QSequentialAnimationGroup
 )
@@ -294,6 +295,9 @@ class ApiModCardWidget(QWidget):
 
     def load_image(self):
         previews = self.mod_data.get('_aPreviewMedia', [])
+        if isinstance(previews, dict) and '_aImages' in previews:
+            previews = previews['_aImages']
+            
         if isinstance(previews, list) and previews:
             img_info = previews[0]; file_key = '_sFile670' if '_sFile670' in img_info else '_sFile'
             if img_info.get('_sBaseUrl') and img_info.get(file_key):
@@ -322,6 +326,11 @@ class ApiModCardWidget(QWidget):
         else: self.image_label.setText(self.translator.translate("api_card_no_image"))
 
     def on_image_loaded(self):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
         reply = self.sender()
         if not reply: return
         self.loading_spinner.stop_animation()
@@ -415,49 +424,228 @@ class DownloadTab(QWidget):
         super().__init__(parent)
         self.profile_name, self.category_id, self.manager, self.translator = profile_name, category_id, manager, manager.translator
         self.current_page, self.is_loading, self.can_go_next = 1, False, True
+        self.pref_cache = {}
+        self.pref_loading = set()
         self.threadpool = QThreadPool(); self.image_manager = QNetworkAccessManager(self); self.is_first_load = True
         self.setup_ui()
         self.list_container.installEventFilter(self)
         self.retranslate_ui()
 
     def setup_ui(self):
-        main_layout = QVBoxLayout(self); controls_layout = QHBoxLayout(); controls_layout.setSpacing(10)
-        highlight_color = self.palette().color(QPalette.ColorRole.Highlight); text_color_name = self.palette().color(QPalette.ColorRole.Text).name()
+        main_layout = QVBoxLayout(self)
+        controls_layout = QHBoxLayout()
+        controls_layout.setSpacing(10)
+        
+        highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
+        text_color_name = self.palette().color(QPalette.ColorRole.Text).name()
+        
         search_bar_stylesheet = f"QLineEdit {{outline: none; border: 1px solid #cccccc; border-radius: 15px; padding-left: 10px; padding-right: 10px; height: 30px; background-color: rgba(128, 128, 128, 0.08); }} QLineEdit:focus {{ border: 1px solid {highlight_color.name()}; }}"
         raw_svg_arrow = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{text_color_name}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
         encoded_svg_arrow = base64.b64encode(raw_svg_arrow.encode('utf-8')).decode('utf-8')
         combo_box_stylesheet = f"QComboBox {{ border: 1px solid #cccccc; border-radius: 15px; padding: 1px 18px 1px 10px; height: 28px; background-color: rgba(128, 128, 128, 0.08); }} QComboBox:focus {{ border: 1px solid {highlight_color.name()}; }} QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: top right; width: 20px; border-left-width: 0px; border-top-right-radius: 15px; border-bottom-right-radius: 15px; }} QComboBox::down-arrow {{ image: url(data:image/svg+xml;base64,{encoded_svg_arrow}); width: 14px; height: 14px; }} QComboBox QAbstractItemView {{ border: 1px solid #cccccc; border-radius: 4px; background-color: {self.palette().color(QPalette.ColorRole.Base).name()}; selection-background-color: {highlight_color.name()}; }}"
         checkbox_stylesheet = f"QCheckBox::indicator {{ width: 18px; height: 18px; border: 1px solid #cccccc; border-radius: 4px; }} QCheckBox::indicator:unchecked:hover {{ border: 1px solid {highlight_color.name()}; }} QCheckBox::indicator:checked {{ background-color: {highlight_color.name()}; border: 1px solid {highlight_color.name()}; image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBvbHlsaW5lIHBvaW50cz0iMjAgNiA5IDE3IDQgMTIiPjwvcG9seWxpbmU+PC9zdmc+); }}"
-        profile_data = self.manager.profiles[self.manager.current_game][self.manager.current_category].get(self.profile_name, {})
-        icon_path = profile_data.get('icon') or self.manager.default_icon_path
-        profile_icon = QLabel(); profile_icon.setFixedSize(32, 32)
+        
+        if self.profile_name:
+            profile_data = self.manager.profiles[self.manager.current_game][self.manager.current_category].get(self.profile_name, {})
+            icon_path = profile_data.get('icon') or self.manager.default_icon_path
+        else:
+            icon_path = self.manager.default_icon_path
+            
+        profile_icon = QLabel()
+        profile_icon.setFixedSize(32, 32)
         if icon_path and os.path.exists(icon_path):
             processed_icon = self._create_processed_icon(icon_path)
             profile_icon.setPixmap(processed_icon.pixmap(QSize(32, 32)))
         controls_layout.addWidget(profile_icon)
-        self.sort_combo = QComboBox(); self.sort_combo.currentIndexChanged.connect(self.on_filter_changed); self.sort_combo.setStyleSheet(combo_box_stylesheet); controls_layout.addWidget(self.sort_combo)
-        category_type = self.manager.category_widgets[self.manager.current_category]['type']
-        if category_type == 'direct_management':
-            self.subcategory_combo = QComboBox(); self.subcategory_combo.addItem(self.translator.translate("category_others"), self.category_id)
-            for subcat in self.manager.game_data[self.manager.current_game]['categories'][self.manager.current_category].get('sub_categories', []): self.subcategory_combo.addItem(self.translator.translate(subcat['t_key']), subcat['id'])
-            self.subcategory_combo.currentIndexChanged.connect(self.on_filter_changed); self.subcategory_combo.setStyleSheet(combo_box_stylesheet); controls_layout.addWidget(self.subcategory_combo)
-        else: self.subcategory_combo = None
-        self.search_bar = QLineEdit(); self.search_bar.setClearButtonEnabled(True)
+        
+        self.sort_combo = QComboBox()
+        self.sort_combo.currentIndexChanged.connect(self.on_filter_changed)
+        self.sort_combo.setStyleSheet(combo_box_stylesheet)
+        controls_layout.addWidget(self.sort_combo)
+        
+        if self.category_id == "all":
+            self.subcategory_combo = QComboBox()
+            self.subcategory_combo.addItem("All Categories", "all")
+            for cat_name, cat_data in self.manager.game_data[self.manager.current_game]['categories'].items():
+                val = cat_data.get('id') or cat_data.get('api_id')
+                if val:
+                    self.subcategory_combo.addItem(self.translator.translate(cat_data['t_key']) if hasattr(self.translator, "translate") else cat_name, val)
+            self.subcategory_combo.currentIndexChanged.connect(self.on_filter_changed)
+            self.subcategory_combo.setStyleSheet(combo_box_stylesheet)
+            controls_layout.addWidget(self.subcategory_combo)
+        elif self.manager.current_category and self.manager.current_category in self.manager.category_widgets:
+            category_type = self.manager.category_widgets[self.manager.current_category]['type']
+            if category_type == 'direct_management':
+                self.subcategory_combo = QComboBox()
+                self.subcategory_combo.addItem(self.translator.translate("category_others"), self.category_id)
+                for subcat in self.manager.game_data[self.manager.current_game]['categories'][self.manager.current_category].get('sub_categories', []):
+                    self.subcategory_combo.addItem(self.translator.translate(subcat['t_key']), subcat['id'])
+                self.subcategory_combo.currentIndexChanged.connect(self.on_filter_changed)
+                self.subcategory_combo.setStyleSheet(combo_box_stylesheet)
+                controls_layout.addWidget(self.subcategory_combo)
+            else:
+                self.subcategory_combo = None
+        else:
+            self.subcategory_combo = None
+            
+        self.search_bar = QLineEdit()
+        self.search_bar.setClearButtonEnabled(True)
         search_icon = self.manager._create_colored_icon(self.manager.ICON_SEARCH, self.palette().color(QPalette.ColorRole.Text))
         self.search_bar.addAction(QAction(search_icon, "", self), QLineEdit.ActionPosition.LeadingPosition)
-        self.search_bar.returnPressed.connect(self.on_filter_changed); self.search_bar.setStyleSheet(search_bar_stylesheet); controls_layout.addWidget(self.search_bar, 1)
-        self.nsfw_check = QCheckBox(); show_nsfw = self.manager.config.get('download_tab_show_nsfw', False); self.nsfw_check.setChecked(show_nsfw); self.nsfw_check.stateChanged.connect(self.on_filter_changed); self.nsfw_check.stateChanged.connect(self._save_nsfw_state); self.nsfw_check.setStyleSheet(checkbox_stylesheet); controls_layout.addWidget(self.nsfw_check); main_layout.addLayout(controls_layout)
-        self.list_container = QWidget(); container_layout = QVBoxLayout(self.list_container); container_layout.setContentsMargins(0, 0, 0, 0)
-        self.mods_list_widget = QListWidget(); self.mods_list_widget.setViewMode(QListView.ViewMode.IconMode); self.mods_list_widget.setResizeMode(QListView.ResizeMode.Adjust); self.mods_list_widget.setMovement(QListView.Movement.Static); self.mods_list_widget.setUniformItemSizes(True); self.mods_list_widget.setGridSize(QSize(295, 310)); self.mods_list_widget.setStyleSheet("QListWidget { border: none; outline: none; background-color: transparent; } QListWidget::item { border: none; } QListWidget::item:selected { background-color: transparent; }")
+        self.search_bar.returnPressed.connect(self.on_filter_changed)
+        self.search_bar.setStyleSheet(search_bar_stylesheet)
+        controls_layout.addWidget(self.search_bar, 1)
+        
+        # Advanced Filters Toggle Button
+        self.advanced_btn = QPushButton("Filters")
+        self.advanced_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: #27272a;
+                color: #cbd5e1;
+                border: 1px solid #3f3f46;
+                border-radius: 15px;
+                padding: 4px 14px;
+                height: 20px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{
+                border-color: {highlight_color.name()};
+                color: #ffffff;
+            }}
+        """)
+        self.advanced_btn.clicked.connect(self.toggle_advanced_panel)
+        controls_layout.addWidget(self.advanced_btn)
+        
+        main_layout.addLayout(controls_layout)
+        
+        # Collapsible Advanced Filters Panel
+        self.advanced_panel = QFrame()
+        self.advanced_panel.setStyleSheet("""
+            QFrame {
+                background-color: #16171d;
+                border: 1px solid #2d3748;
+                border-radius: 8px;
+            }
+            QCheckBox {
+                color: #cbd5e1;
+                font-weight: bold;
+                spacing: 8px;
+            }
+        """)
+        adv_layout = QVBoxLayout(self.advanced_panel)
+        adv_layout.setContentsMargins(15, 12, 15, 12)
+        adv_layout.setSpacing(10)
+        
+        checks_layout = QHBoxLayout()
+        self.featured_check = QCheckBox("Featured Only")
+        self.wip_check = QCheckBox("Includes WiP")
+        self.wip_check.setChecked(True)
+        self.nsfw_check = QCheckBox("Allow NSFW (+18)")
+        self.nsfw_check.setChecked(self.manager.config.get('download_tab_show_nsfw', False))
+        
+        for chk in [self.featured_check, self.wip_check, self.nsfw_check]:
+            chk.setStyleSheet(checkbox_stylesheet)
+            checks_layout.addWidget(chk)
+        adv_layout.addLayout(checks_layout)
+        
+        adv_buttons = QHBoxLayout()
+        self.reset_btn = QPushButton("Reset")
+        self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reset_btn.clicked.connect(self.reset_filters)
+        self.reset_btn.setStyleSheet("""
+            QPushButton {
+                background-color: transparent;
+                color: #ef4444;
+                border: 1px solid #ef4444;
+                border-radius: 6px;
+                padding: 5px 12px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: rgba(239, 68, 68, 0.1);
+            }
+        """)
+        
+        self.apply_btn = QPushButton("Apply")
+        self.apply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apply_btn.clicked.connect(self.on_filter_changed)
+        self.apply_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {highlight_color.name()};
+                color: #000000;
+                border: none;
+                border-radius: 6px;
+                padding: 5px 16px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{
+                background-color: {highlight_color.lighter(115).name()};
+            }}
+        """)
+        
+        adv_buttons.addStretch()
+        adv_buttons.addWidget(self.reset_btn)
+        adv_buttons.addWidget(self.apply_btn)
+        adv_layout.addLayout(adv_buttons)
+        
+        self.advanced_panel.hide()
+        main_layout.addWidget(self.advanced_panel)
+        
+        self.list_container = QWidget()
+        container_layout = QVBoxLayout(self.list_container)
+        container_layout.setContentsMargins(0, 0, 0, 0)
+        
+        self.mods_list_widget = QListWidget()
+        self.mods_list_widget.setViewMode(QListView.ViewMode.IconMode)
+        self.mods_list_widget.setResizeMode(QListView.ResizeMode.Adjust)
+        self.mods_list_widget.setMovement(QListView.Movement.Static)
+        self.mods_list_widget.setUniformItemSizes(True)
+        self.mods_list_widget.setGridSize(QSize(295, 310))
+        self.mods_list_widget.setStyleSheet("QListWidget { border: none; outline: none; background-color: transparent; } QListWidget::item { border: none; } QListWidget::item:selected { background-color: transparent; }")
         container_layout.addWidget(self.mods_list_widget)
+        
         self.main_loading_animation = LogoLoadingWidget(self.list_container, size=120)
         main_layout.addWidget(self.list_container)
+        
         nav_layout = QHBoxLayout()
-        self.prev_button = QPushButton(); self.prev_button.setIcon(self.manager._create_colored_icon("PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwb2x5bGluZSBwb2ludHM9IjE1IDE4IDkgMTIgMTUgNiI+PC9wb2x5bGluZT48L3N2Zz4=", highlight_color)); self.prev_button.clicked.connect(self.previous_page)
-        self.page_label = QLabel(); self.page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.next_button = QPushButton(); self.next_button.setIcon(self.manager._create_colored_icon("PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwb2x5bGluZSBwb2ludHM9IjkgMTggMTUgMTIgOSA2Ij48L3BvbHlsaW5lPjwvc3ZnPg==", highlight_color)); self.next_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft); self.next_button.clicked.connect(self.next_page)
-        for btn in [self.prev_button, self.next_button]: btn.setStyleSheet("QPushButton { border: none; outline: none; }")
-        nav_layout.addStretch(); nav_layout.addWidget(self.prev_button); nav_layout.addWidget(self.page_label); nav_layout.addWidget(self.next_button); nav_layout.addStretch(); main_layout.addLayout(nav_layout)
+        self.prev_button = QPushButton()
+        self.prev_button.setIcon(self.manager._create_colored_icon("PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwb2x5bGluZSBwb2ludHM9IjE1IDE4IDkgMTIgMTUgNiI+PC9wb2x5bGluZT48L3N2Zz4=", highlight_color))
+        self.prev_button.clicked.connect(self.previous_page)
+        
+        self.page_label = QLabel()
+        self.page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        
+        self.next_button = QPushButton()
+        self.next_button.setIcon(self.manager._create_colored_icon("PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwb2x5bGluZSBwb2ludHM9IjkgMTggMTUgMTIgOSA2Ij48L3BvbHlsaW5lPjwvc3ZnPg==", highlight_color))
+        self.next_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.next_button.clicked.connect(self.next_page)
+        
+        for btn in [self.prev_button, self.next_button]:
+            btn.setStyleSheet("QPushButton { border: none; outline: none; }")
+            
+        nav_layout.addStretch()
+        nav_layout.addWidget(self.prev_button)
+        nav_layout.addWidget(self.page_label)
+        nav_layout.addWidget(self.next_button)
+        nav_layout.addStretch()
+        main_layout.addLayout(nav_layout)
+
+    def toggle_advanced_panel(self):
+        if self.advanced_panel.isVisible():
+            self.advanced_panel.hide()
+        else:
+            self.advanced_panel.show()
+
+    def reset_filters(self):
+        self.search_bar.clear()
+        self.sort_combo.setCurrentIndex(0)
+        if self.subcategory_combo:
+            self.subcategory_combo.setCurrentIndex(0)
+        self.featured_check.setChecked(False)
+        self.wip_check.setChecked(True)
+        self.nsfw_check.setChecked(False)
+        self.on_filter_changed()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -516,39 +704,153 @@ class DownloadTab(QWidget):
         return QIcon(original_pixmap)
     
     def retranslate_ui(self):
-        self.sort_combo.blockSignals(True);
+        self.sort_combo.blockSignals(True)
         if self.subcategory_combo: self.subcategory_combo.blockSignals(True)
-        self.sort_combo.clear(); self.sort_combo.addItem(self.translator.translate("download_tab_sort_updated"), "_tsDateUpdated,DESC"); self.sort_combo.addItem(self.translator.translate("download_tab_sort_newest"), "_tsDateAdded,DESC"); self.sort_combo.addItem(self.translator.translate("download_tab_sort_popular"), "_nLikeCount,DESC")
+        self.sort_combo.clear()
+        
+        if self.category_id == "all":
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_updated") if hasattr(self.translator, "translate") else "Recently Updated", "updated")
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_newest") if hasattr(self.translator, "translate") else "Newest", "new")
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_views") if hasattr(self.translator, "translate") else "Most Viewed", "views")
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_downloads") if hasattr(self.translator, "translate") else "Most Downloaded", "downloads")
+        else:
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_updated") if hasattr(self.translator, "translate") else "Recently Updated", "_tsDateUpdated,DESC")
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_newest") if hasattr(self.translator, "translate") else "Newest", "_tsDateAdded,DESC")
+            self.sort_combo.addItem(self.translator.translate("download_tab_sort_popular") if hasattr(self.translator, "translate") else "Popular", "_nLikeCount,DESC")
+        
         if self.subcategory_combo:
-            self.subcategory_combo.clear(); self.subcategory_combo.addItem(self.translator.translate("download_tab_cat_others"), self.category_id)
-            for subcat in self.manager.game_data[self.manager.current_game]['categories'][self.manager.current_category].get('sub_categories', []): self.subcategory_combo.addItem(subcat['name'], subcat['id'])
-        self.search_bar.setPlaceholderText(self.translator.translate("download_tab_search_placeholder")); self.nsfw_check.setText(self.translator.translate("download_tab_nsfw_checkbox")); self.prev_button.setText(self.translator.translate("download_tab_nav_previous")); self.next_button.setText(self.translator.translate("download_tab_nav_next"))
+            self.subcategory_combo.clear()
+            if self.category_id == "all":
+                self.subcategory_combo.addItem(self.translator.translate("download_tab_cat_all") if hasattr(self.translator, "translate") else "All Categories", "all")
+                for cat_name, cat_data in self.manager.game_data[self.manager.current_game]['categories'].items():
+                    val = cat_data.get('id') or cat_data.get('api_id')
+                    if val:
+                        self.subcategory_combo.addItem(self.translator.translate(cat_data['t_key']) if hasattr(self.translator, "translate") else cat_name, val)
+            else:
+                self.subcategory_combo.addItem(self.translator.translate("download_tab_cat_others"), self.category_id)
+                if self.manager.current_category and self.manager.current_category in self.manager.game_data[self.manager.current_game]['categories']:
+                    for subcat in self.manager.game_data[self.manager.current_game]['categories'][self.manager.current_category].get('sub_categories', []):
+                        self.subcategory_combo.addItem(subcat['name'], subcat['id'])
+                        
+        self.search_bar.setPlaceholderText(self.translator.translate("download_tab_search_placeholder"))
+        self.nsfw_check.setText(self.translator.translate("download_tab_nsfw_checkbox"))
+        self.prev_button.setText(self.translator.translate("download_tab_nav_previous"))
+        self.next_button.setText(self.translator.translate("download_tab_nav_next"))
+        
         self.sort_combo.blockSignals(False)
         if self.subcategory_combo: self.subcategory_combo.blockSignals(False)
         self.update_navigation_controls()
 
     def fetch_mods(self):
         if self.is_loading: return
+        
+        # Check if requested page is already prefetched in cache
+        if self.current_page in self.pref_cache:
+            mods_data = self.pref_cache[self.current_page]
+            self.mods_list_widget.clear()
+            self.populate_list(mods_data)
+            self.update_navigation_controls()
+            # Prefetch next pages in background
+            self.trigger_prefetch(self.current_page + 1)
+            self.trigger_prefetch(self.current_page + 2)
+            return
+
         self.is_loading = True; self.can_go_next = False; self.mods_list_widget.clear(); self.update_navigation_controls()
         self.page_label.setText(self.translator.translate("download_tab_searching"))
         self.main_loading_animation.start_animation()
         effective_category_id = self.subcategory_combo.currentData() if self.subcategory_combo else self.category_id
         worker = Worker(self._fetch_and_filter_mods_paginated, page_to_display=self.current_page, search_text=self.search_bar.text().strip(), category_id=effective_category_id, sort_order=self.sort_combo.currentData(), show_nsfw=self.nsfw_check.isChecked())
-        worker.signals.result.connect(self.on_fetch_result); worker.signals.error.connect(self.on_fetch_error); worker.signals.finished.connect(self.on_fetch_finished); self.threadpool.start(worker)
+        
+        def on_result(result):
+            try:
+                if isdeleted(self):
+                    return
+            except RuntimeError:
+                return
+            self.pref_cache[self.current_page] = result
+            self.on_fetch_result(result)
+            self.trigger_prefetch(self.current_page + 1)
+            self.trigger_prefetch(self.current_page + 2)
+            
+        worker.signals.result.connect(on_result)
+        worker.signals.error.connect(self.on_fetch_error)
+        worker.signals.finished.connect(self.on_fetch_finished)
+        self.threadpool.start(worker)
+
+    def trigger_prefetch(self, page_num):
+        if page_num in self.pref_cache or page_num in self.pref_loading:
+            return
+        self.pref_loading.add(page_num)
+        effective_category_id = self.subcategory_combo.currentData() if self.subcategory_combo else self.category_id
+        worker = Worker(self._fetch_and_filter_mods_paginated, page_to_display=page_num, search_text=self.search_bar.text().strip(), category_id=effective_category_id, sort_order=self.sort_combo.currentData(), show_nsfw=self.nsfw_check.isChecked())
+        
+        def on_pref_result(result):
+            try:
+                if isdeleted(self):
+                    return
+            except RuntimeError:
+                return
+            self.pref_cache[page_num] = result
+            self.pref_loading.discard(page_num)
+            # Update navigation controls so Next button is active if N+1 completes
+            if page_num == self.current_page + 1:
+                self.update_navigation_controls()
+                
+        def on_pref_error(err):
+            try:
+                if isdeleted(self):
+                    return
+            except RuntimeError:
+                return
+            self.pref_loading.discard(page_num)
+            
+        worker.signals.result.connect(on_pref_result)
+        worker.signals.error.connect(on_pref_error)
+        self.threadpool.start(worker)
 
     def _fetch_and_filter_mods_paginated(self, page_to_display, search_text, category_id, sort_order, show_nsfw, progress_callback):
         mods_for_page, num_to_skip, skipped_count, api_page, can_fetch_more = [], (page_to_display - 1) * self.MODS_PER_PAGE, 0, 1, True; game_id = self.manager.game_data[self.manager.current_game].get("game_id"); common_properties = "_idRow,_sName,_sProfileUrl,_aSubmitter,_tsDateUpdated,_tsDateAdded,_aPreviewMedia,_nViewCount,_nLikeCount,_nDownloadCount,_aFiles,_bIsNsfw,_aCategory"
-        if search_text: base_url, base_params = "https://gamebanana.com/apiv6/Mod/ByName", [("_csvProperties", common_properties), ("_nPerpage", str(self.MODS_PER_PAGE)), ("_sName", f"*{search_text}*"), ("_idGameRow", str(game_id))]
-        else: base_url, base_params = self.BASE_API_URL, [("_csvProperties", common_properties), ("_nPerpage", str(self.MODS_PER_PAGE)), ("_sOrderBy", sort_order), ("_aCategoryRowIds[]", str(category_id))]
+        show_featured = self.featured_check.isChecked()
+        show_wip = self.wip_check.isChecked()
+        
+        if category_id == "all":
+            base_url = f"https://gamebanana.com/apiv11/Game/{game_id}/Subfeed"
+            base_params = [
+                ("_nPerpage", str(self.MODS_PER_PAGE)),
+                ("_sSort", sort_order)
+            ]
+            if search_text:
+                base_params.append(("_sName", search_text))
+        else:
+            if search_text:
+                base_url = "https://gamebanana.com/apiv6/Mod/ByName"
+                base_params = [
+                    ("_csvProperties", common_properties),
+                    ("_nPerpage", str(self.MODS_PER_PAGE)),
+                    ("_sName", f"*{search_text}*"),
+                    ("_idGameRow", str(game_id))
+                ]
+            else:
+                base_url = self.BASE_API_URL
+                base_params = [
+                    ("_csvProperties", common_properties),
+                    ("_nPerpage", str(self.MODS_PER_PAGE)),
+                    ("_sOrderBy", sort_order),
+                    ("_aCategoryRowIds[]", str(category_id))
+                ]
         while len(mods_for_page) < self.MODS_PER_PAGE and can_fetch_more:
             params = base_params + [("_nPage", str(api_page))]
             if not show_nsfw: params.append(("_aArgs[]", "_sbIsNsfw = false"))
+            if not show_wip: params.append(("_aArgs[]", "_sbIsWip = false"))
+            if show_featured: params.append(("_aArgs[]", "_sbWasFeatured = true"))
             try:
-                response = requests.get(base_url, params=params, timeout=20, headers={'User-Agent': 'MIMM/1.0'}); response.raise_for_status(); mods_from_api = response.json()
+                response = requests.get(base_url, params=params, timeout=20, headers={'User-Agent': 'MIMM/1.0'}); response.raise_for_status()
+                res_data = response.json()
+                mods_from_api = res_data.get("_aRecords", []) if isinstance(res_data, dict) else res_data
                 if not mods_from_api: can_fetch_more = False; continue
                 for mod in mods_from_api:
                     if not show_nsfw and mod.get('_bIsNsfw', False): continue
-                    if search_text and mod.get('_aCategory', {}).get('_idRow') != int(category_id): continue
+                    if search_text and category_id != "all" and mod.get('_aCategory', {}).get('_idRow') != int(category_id): continue
                     if skipped_count < num_to_skip: skipped_count += 1; continue
                     mods_for_page.append(mod)
                     if len(mods_for_page) >= self.MODS_PER_PAGE: can_fetch_more = False; break
@@ -556,15 +858,37 @@ class DownloadTab(QWidget):
             except Exception as e: print(f"Error en la página API {api_page}: {e}"); can_fetch_more = False
         return mods_for_page
 
-    def on_fetch_result(self, mods_data): self.populate_list(mods_data)
-    def on_fetch_error(self, error_tuple): print(f"Error en hilo API: {error_tuple}"); self.show_message(self.translator.translate("error_title"), self.translator.translate("generic_error_message", error=error_tuple[1]), "critical"); self.can_go_next = False
+    def on_fetch_result(self, mods_data):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
+        self.populate_list(mods_data)
+    def on_fetch_error(self, error_tuple):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
+        print(f"Error en hilo API: {error_tuple}"); self.show_message(self.translator.translate("error_title"), self.translator.translate("generic_error_message", error=error_tuple[1]), "critical"); self.can_go_next = False
     
     def on_fetch_finished(self):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
         self.main_loading_animation.stop_animation()
         self.is_loading = False
         self.update_navigation_controls()
 
     def populate_list(self, mods_data):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
         self.can_go_next = len(mods_data) == self.MODS_PER_PAGE
         if not mods_data and self.current_page == 1:
             placeholder = QWidget(); layout = QVBoxLayout(placeholder); layout.setAlignment(Qt.AlignmentFlag.AlignCenter); label = QLabel(self.translator.translate("download_tab_no_mods_found")); label.setStyleSheet("outline: none; font-size: 14px; color: grey;"); layout.addWidget(label); item = QListWidgetItem(); item.setSizeHint(QSize(self.mods_list_widget.width() - 30, 100)); self.mods_list_widget.addItem(item); self.mods_list_widget.setItemWidget(item, placeholder)
@@ -572,23 +896,77 @@ class DownloadTab(QWidget):
             for mod_info in mods_data:
                 item = QListWidgetItem(); card = ApiModCardWidget(mod_info, self.manager, self.image_manager); card.download_requested.connect(self.on_download_request); item.setSizeHint(card.sizeHint()); self.mods_list_widget.addItem(item); self.mods_list_widget.setItemWidget(item, card)
 
-    def update_navigation_controls(self): self.page_label.setText(self.translator.translate("download_tab_nav_page", page=self.current_page)); self.prev_button.setEnabled(self.current_page > 1 and not self.is_loading); self.next_button.setEnabled(self.can_go_next and not self.is_loading)
+    def update_navigation_controls(self):
+        try:
+            if isdeleted(self):
+                return
+        except RuntimeError:
+            return
+        self.page_label.setText(self.translator.translate("download_tab_nav_page", page=self.current_page))
+        self.prev_button.setEnabled(self.current_page > 1 and not self.is_loading)
+        # Next is enabled if we had results on current page or if page + 1 is already in cache
+        has_next_cached = (self.current_page + 1) in self.pref_cache and len(self.pref_cache[self.current_page + 1]) > 0
+        self.next_button.setEnabled((self.can_go_next or has_next_cached) and not self.is_loading)
     def next_page(self):
         if not self.is_loading: self.current_page += 1; self.mods_list_widget.clear(); self.fetch_mods()
     def previous_page(self):
         if not self.is_loading and self.current_page > 1: self.current_page -= 1; self.mods_list_widget.clear(); self.fetch_mods()
     def on_filter_changed(self):
-        if not self.is_loading: self.current_page = 1; self.mods_list_widget.clear(); self.fetch_mods()
+        if not self.is_loading:
+            self.pref_cache.clear()
+            self.pref_loading.clear()
+            self.current_page = 1; self.mods_list_widget.clear(); self.fetch_mods()
 
     def on_download_request(self, mod_data):
         files = mod_data.get('_aFiles', [])
-        if not files: self.show_message(self.translator.translate("error_title"), self.translator.translate("error_no_downloadable_files")); return
+        # If files is empty, we fetch them dynamically from GameBanana APIv11 Mod Detail
+        if not files:
+            mod_id = mod_data.get('_idRow')
+            if mod_id:
+                try:
+                    from PyQt6.QtWidgets import QApplication
+                    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                    url = f"https://gamebanana.com/apiv11/Mod/{mod_id}"
+                    params = {"_csvProperties": "_aFiles"}
+                    response = requests.get(url, params=params, timeout=20, headers={'User-Agent': 'MIMM/1.0'})
+                    response.raise_for_status()
+                    files = response.json().get("_aFiles", [])
+                except Exception as e:
+                    print(f"Error fetching mod files for {mod_id}: {e}")
+                finally:
+                    QApplication.restoreOverrideCursor()
+                    
+        if not files:
+            self.show_message(self.translator.translate("error_title"), self.translator.translate("error_no_downloadable_files") if hasattr(self.translator, "translate") else "No downloadable files found.")
+            return
+            
         file_to_download = files[0]
         if len(files) > 1:
-            dialog = FileSelectionDialog(files, self);
-            if dialog.exec(): file_to_download = dialog.selected_file
-            else: return
-        if file_to_download: self.start_download_worker(self.profile_name, mod_data, file_to_download)
+            dialog = FileSelectionDialog(files, self)
+            if dialog.exec():
+                file_to_download = dialog.selected_file
+            else:
+                return
+                
+        if file_to_download:
+            profile_name = self.profile_name
+            if not profile_name:
+                # Ask user which profile they want to install it to
+                profiles_list = []
+                for cat_name, cat_data in self.manager.profiles.get(self.manager.current_game, {}).items():
+                    for prof_name in cat_data.keys():
+                        profiles_list.append(f"{prof_name} ({cat_name})")
+                if not profiles_list:
+                    from PyQt6.QtWidgets import QMessageBox
+                    QMessageBox.warning(self, "No Profiles", "Please create a profile in Mod Manager first before downloading mods.")
+                    return
+                from PyQt6.QtWidgets import QInputDialog
+                choice, ok = QInputDialog.getItem(self, "Select Profile", "Select the profile to install this mod to:", profiles_list, 0, False)
+                if ok and choice:
+                    profile_name = choice.rsplit(" (", 1)[0]
+                else:
+                    return
+            self.start_download_worker(profile_name, mod_data, file_to_download)
 
     def start_download_worker(self, profile_name, mod_data, file_data):
         download_url = file_data.get('_sDownloadUrl')

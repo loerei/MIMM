@@ -41,6 +41,8 @@ from PyQt6.QtSvg import QSvgRenderer
 from lib.ui_dialogs import ProfileItemWidget, ProfileDialog, ApiSelectionDialog, ModInfoDialog
 from lib.overlay import OverlayController
 from lib.translation import Translator
+from lib.game_sidebar import CollapsibleGameSidebar
+from lib.mod_card import V2ModCard, create_colored_icon, ICON_EDIT, ICON_URL, ICON_UPDATE, ICON_REMOVE, ICON_ADD, ICON_ADD_ALL, ICON_SETTINGS, ICON_INFO, ICON_NONE
 import tempfile
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkRequest
 from lib.download_tab import FileSelectionDialog, DownloadProgressDialog
@@ -138,6 +140,39 @@ class IconSyncWorker(QThread):
                 print(f"Ocurrió un error inesperado al procesar '{short_name}': {e}")
         
         print("Sincronización de íconos de juegos finalizada.")
+
+
+class ProfileItemWidgetV2(QWidget):
+    def __init__(self, icon_path, name, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(5, 5, 5, 5)
+        layout.setSpacing(12)
+
+        self.avatar_label = QLabel()
+        self.avatar_label.setFixedSize(40, 40)
+        
+        pixmap = QPixmap(icon_path)
+        if pixmap.isNull():
+            self.avatar_label.setStyleSheet("background-color: #27272a; border-radius: 20px;")
+        else:
+            target = QPixmap(40, 40)
+            target.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(target)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            path = QPainterPath()
+            path.addEllipse(0, 0, 40, 40)
+            painter.setClipPath(path)
+            painter.drawPixmap(0, 0, 40, 40, pixmap.scaled(40, 40, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+            painter.end()
+            self.avatar_label.setPixmap(target)
+
+        self.name_label = QLabel(name)
+        self.name_label.setStyleSheet("font-size: 11pt; font-weight: bold; color: #e2e8f0; background: transparent;")
+
+        layout.addWidget(self.avatar_label)
+        layout.addWidget(self.name_label)
+        layout.addStretch()
 
 class ModManager(QMainWindow):
     ICON_ADD = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxsaW5lIHgxPSIxMiIgeTE9IjUiIHgyPSIxMiIgeTI9IjE5Ii8+PGxpbmUgeDE9IjUiIHkxPSIxMiIgeDI9IjE5IiB5Mj0iMTIiLz48L3N2Zz4="
@@ -262,9 +297,8 @@ class ModManager(QMainWindow):
         if not self.xxmi_path: 
             self.show_path_error()
         else:
-            first_game_button = self.game_button_group.buttons()[0]
-            first_game_button.setChecked(True)
-            self.on_game_button_clicked(first_game_button)
+            # Load the active game from CollapsibleGameSidebar
+            self.on_game_changed(self.game_sidebar.active_game)
         
         if self.startup_url_to_process:
             print(f"ModManager inicializado con una URL: {self.startup_url_to_process}. Esperando para procesar...")
@@ -350,126 +384,298 @@ class ModManager(QMainWindow):
         if hasattr(self, 'tray_menu_actions'):
             for key, action in self.tray_menu_actions.items():
                 action.setText(self.translator.translate(key))
-        if self.right_panel.currentWidget():
-            list_widget = self.profile_list_stack.currentWidget()
+        if self.workspace.currentWidget():
+            list_widget = self.profile_list
             if list_widget and list_widget.currentItem():
                 self.display_profile_mods(list_widget.currentItem())
 
     def setup_ui(self):
         self.setAcceptDrops(True)
-        left_panel = QWidget()
-        left_layout = QVBoxLayout(left_panel)
-        left_panel.setFixedWidth(371)
-        self.game_title_label = QLabel(self.translator.translate("select_game_title"))
-        self.game_title_label.setStyleSheet("font-size: 16px; font-weight: bold;")
-        left_layout.addWidget(self.game_title_label)
-        self.game_buttons_widget = QWidget()
-        game_buttons_layout = QHBoxLayout(self.game_buttons_widget)
-        game_buttons_layout.setContentsMargins(0,0,0,0)
-        self.game_button_group = QButtonGroup(self)
-        self.game_button_group.setExclusive(True)
-        self.game_button_group.buttonClicked.connect(self.on_game_button_clicked)
-        game_icons_path = os.path.join(self.user_icons_path, "Games")
-        highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
-        luminance = 0.2126 * highlight_color.redF() + 0.7152 * highlight_color.greenF() + 0.0722 * highlight_color.blueF()
-        text_color_on_highlight = "#000000" if luminance > 0.5 else "#FFFFFF"
-        game_button_style = f"""
-            QPushButton {{
-                background-color: transparent; border-radius: 8px; outline: none;
-            }}
-            QPushButton:hover {{
-                background-color: rgba({highlight_color.red()}, {highlight_color.green()}, {highlight_color.blue()}, 40);
-                border: 2px solid {highlight_color.name()};
-            }}
-            QPushButton:checked {{
-                background-color: {highlight_color.name()}; border: 1px solid {highlight_color.name()};
-                color: {text_color_on_highlight};
-            }}
-            QPushButton:pressed {{
-                background-color: rgba({highlight_color.red()}, {highlight_color.green()}, {highlight_color.blue()}, 80);
-            }}
+        self.setStyleSheet("""
+            QMainWindow {
+                background-color: #08090a;
+            }
+            QWidget#SidebarMenu {
+                background-color: #0c0d12;
+                border-right: 1px solid #1e202c;
+            }
+            QWidget#MainContent {
+                background-color: #08090a;
+            }
+            QLabel {
+                color: #e2e8f0;
+            }
+            QListWidget {
+                background-color: transparent;
+                border: none;
+                outline: none;
+            }
+            QListWidget::item {
+                border-radius: 8px;
+                padding: 6px;
+                background-color: transparent;
+                color: #94a3b8;
+            }
+            QListWidget::item:hover {
+                background-color: #1e202c;
+                color: #ffffff;
+            }
+            QListWidget::item:selected {
+                background-color: #27272a;
+                color: #ffffff;
+            }
+            QLineEdit {
+                background-color: #15161d;
+                border: 1px solid #2d3748;
+                border-radius: 6px;
+                color: #ffffff;
+                padding: 6px 10px;
+            }
+            QLineEdit:focus {
+                border-color: #cbd5e1;
+            }
+        """)
+
+        # Collapsible Game Sidebar (leftmost)
+        app_icon_path = os.path.join(self.app_root_path, "app_icon.ico")
+        games_icons_dir = os.path.join(self.user_icons_path, "Games")
+        last_game = self.config.get("last_game")
+        initial_game = last_game if last_game in self.game_data else list(self.game_data.keys())[0]
+        self.game_sidebar = CollapsibleGameSidebar(self.game_data, initial_game, app_icon_path, games_icons_dir, parent=self)
+        self.game_sidebar.game_changed.connect(self.on_game_changed)
+        self.layout.addWidget(self.game_sidebar)
+
+        # Navigation Menu Sidebar
+        self.nav_sidebar = QFrame()
+        self.nav_sidebar.setObjectName("SidebarMenu")
+        self.nav_sidebar.setFixedWidth(220)
+        nav_layout = QVBoxLayout(self.nav_sidebar)
+        nav_layout.setContentsMargins(15, 20, 15, 20)
+        nav_layout.setSpacing(15)
+
+        self.game_title_label = QLabel("Wuthering Waves") # Will update on game change
+        self.game_title_label.setStyleSheet("font-size: 16pt; font-weight: 800; color: #f8fafc; margin-bottom: 10px;")
+        nav_layout.addWidget(self.game_title_label)
+
+        # Navigation options
+        self.nav_buttons = {}
+        nav_options = [
+            ("📁 Mod Manager", "manager"),
+            ("🌐 Mod Browser", "browser"),
+            ("⚙️ Settings", "settings"),
+            ("ℹ️ Info", "info")
+        ]
+        
+        for label, tab_id in nav_options:
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(40)
+            btn.setStyleSheet("""
+                QPushButton {
+                    background-color: transparent;
+                    color: #94a3b8;
+                    border: none;
+                    border-radius: 6px;
+                    text-align: left;
+                    padding-left: 12px;
+                    font-size: 10.5pt;
+                    font-weight: bold;
+                    outline: none;
+                }
+                QPushButton:hover {
+                    background-color: #1e202c;
+                    color: #ffffff;
+                }
+                QPushButton:checked {
+                    background-color: #27272a;
+                    color: #ffffff;
+                }
+            """)
+            btn.clicked.connect(self.on_nav_clicked)
+            nav_layout.addWidget(btn)
+            self.nav_buttons[tab_id] = btn
+
+        nav_layout.addStretch()
+
+        # Launch Button
+        self.launch_btn = QPushButton("LAUNCH XXMI")
+        self.launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.launch_btn.setFixedHeight(45)
+        self.launch_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #cbd5e1;
+                color: #000000;
+                font-weight: 800;
+                font-size: 11pt;
+                border: none;
+                border-radius: 8px;
+                outline: none;
+            }
+            QPushButton:hover {
+                background-color: #f1f5f9;
+            }
+            QPushButton:pressed {
+                background-color: #94a3b8;
+            }
+        """)
+        self.launch_btn.clicked.connect(self.launch_game)
+        nav_layout.addWidget(self.launch_btn)
+
+        self.layout.addWidget(self.nav_sidebar)
+
+        # Workspace Area
+        self.workspace = QStackedWidget()
+        self.workspace.setObjectName("MainContent")
+        self.layout.addWidget(self.workspace)
+
+        # 1. Mod Manager Page Setup
+        self.manager_widget = QWidget()
+        manager_layout = QHBoxLayout(self.manager_widget)
+        manager_layout.setContentsMargins(0, 0, 0, 0)
+        manager_layout.setSpacing(0)
+
+        # Left pane (Profiles List)
+        left_pane = QWidget()
+        left_pane.setFixedWidth(280)
+        left_pane_layout = QVBoxLayout(left_pane)
+        left_pane_layout.setContentsMargins(15, 15, 15, 15)
+        left_pane_layout.setSpacing(10)
+
+        # Segmented Control: Characters vs Misc / Others
+        seg_layout = QHBoxLayout()
+        seg_layout.setSpacing(5)
+        
+        self.cat_char_btn = QPushButton("Characters")
+        self.cat_char_btn.setCheckable(True)
+        self.cat_char_btn.setChecked(True)
+        self.cat_char_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        
+        self.cat_misc_btn = QPushButton("Misc / Others")
+        self.cat_misc_btn.setCheckable(True)
+        self.cat_misc_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        seg_stylesheet = """
+            QPushButton {
+                background-color: #15161d;
+                color: #94a3b8;
+                border: 1px solid #2d3748;
+                border-radius: 6px;
+                font-size: 9pt;
+                font-weight: bold;
+                padding: 6px 12px;
+                outline: none;
+            }
+            QPushButton:hover {
+                color: #ffffff;
+                border-color: #4b5563;
+            }
+            QPushButton:checked {
+                background-color: #27272a;
+                color: #ffffff;
+                border-color: #cbd5e1;
+            }
         """
-        for name, data in self.game_data.items():
-            button = QPushButton()
-            button.setCheckable(True)
-            button.setProperty("game_name", name)
-            button.setToolTip(name)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setStyleSheet(game_button_style)
-            icon_path = next((os.path.join(game_icons_path, f"{data['short_name']}{ext}") for ext in ['.png', '.jpg', '.jpeg'] if os.path.exists(os.path.join(game_icons_path, f"{data['short_name']}{ext}"))), None)
-            if icon_path:
-                button.setIcon(QIcon(icon_path)); button.setIconSize(QSize(50, 50)); button.setFixedSize(QSize(83, 65))
-            else:
-                button.setText(data['short_name']); button.setFixedSize(QSize(83, 65))
-            self.game_button_group.addButton(button)
-            game_buttons_layout.addWidget(button)
-        game_buttons_layout.addStretch()
-        left_layout.addWidget(self.game_buttons_widget)
-        separator = QFrame(); separator.setFrameShape(QFrame.Shape.HLine)
-        separator.setStyleSheet(f"border: 1px solid {highlight_color.name()}; background-color: {highlight_color.name()};")
-        separator.setFixedHeight(1); separator.setContentsMargins(0, 10, 0, 10)
-        left_layout.addWidget(separator)
-        self.category_title_label = QLabel(self.translator.translate("categories_title"))
-        self.category_title_label.setStyleSheet("font-size: 16px; font-weight: bold;")
-        left_layout.addWidget(self.category_title_label)
-        self.category_buttons_widget = QWidget()
-        self.category_buttons_layout = QHBoxLayout(self.category_buttons_widget)
-        self.category_buttons_layout.setContentsMargins(0, 0, 0, 0)
-        self.category_button_group = QButtonGroup(self)
-        self.category_button_group.setExclusive(True)
-        self.category_button_group.buttonClicked.connect(self.on_category_button_clicked)
-        self.profile_list_stack = QStackedWidget()
-        button_size, icon_size = 50, 34
-        hover_color = highlight_color.lighter(130)
+        for btn in [self.cat_char_btn, self.cat_misc_btn]:
+            btn.setStyleSheet(seg_stylesheet)
+            seg_layout.addWidget(btn)
+        left_pane_layout.addLayout(seg_layout)
+
+        # Connections for Segmented Control
+        self.cat_char_btn.clicked.connect(lambda: self.on_category_changed("Personajes"))
+        self.cat_misc_btn.clicked.connect(lambda: self.on_category_changed("Otros"))
+
+        # Profile Search Bar
+        self.profile_search = QLineEdit()
+        self.profile_search.setPlaceholderText("Search profiles...")
+        self.profile_search.textChanged.connect(self.filter_profile_list)
+        left_pane_layout.addWidget(self.profile_search)
+
+        # Profiles List Widget
+        self.profile_list = QListWidget()
+        self.profile_list.currentItemChanged.connect(self.display_profile_mods)
+        left_pane_layout.addWidget(self.profile_list)
+
+        # Add / Edit / Remove Profile Buttons
+        profile_actions_layout = QHBoxLayout()
+        profile_actions_layout.setSpacing(8)
+
+        button_size, icon_size = 36, 18
+        highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
         button_stylesheet = f"""
-            QPushButton {{ outline: none; background-color: transparent; border-radius: {button_size // 2}px; }}
-            QPushButton:hover {{ border: 2px solid; border-color: {hover_color.name(QColor.NameFormat.HexArgb)}; }}
-            QPushButton:pressed {{ border-color: {highlight_color.name(QColor.NameFormat.HexArgb)}; }}
+            QPushButton {{ outline: none; background-color: #15161d; border: 1px solid #2d3748; border-radius: 6px; }}
+            QPushButton:hover {{ background-color: #1e202c; border-color: #cbd5e1; }}
+            QPushButton:pressed {{ background-color: #27272a; }}
         """
         self.add_profile_button = QPushButton()
         self.add_profile_button.setToolTip(self.translator.translate("add_profile_tooltip"))
-        self.add_profile_button.setIcon(self._create_colored_icon(self.ICON_ADD, highlight_color))
+        self.add_profile_button.setIcon(create_colored_icon(ICON_ADD, QColor("#cbd5e1"), icon_size))
         self.add_profile_button.clicked.connect(self.add_profile)
+
         self.add_all_profiles_button = QPushButton()
         self.add_all_profiles_button.setToolTip(self.translator.translate("add_all_profiles_tooltip"))
-        self.add_all_profiles_button.setIcon(self._create_colored_icon(self.ICON_ADD_ALL, highlight_color))
+        self.add_all_profiles_button.setIcon(create_colored_icon(ICON_ADD_ALL, QColor("#cbd5e1"), icon_size))
         self.add_all_profiles_button.clicked.connect(self.add_all_profiles)
+
         self.edit_profile_button = QPushButton()
         self.edit_profile_button.setToolTip(self.translator.translate("edit_profile_tooltip"))
-        self.edit_profile_button.setIcon(self._create_colored_icon(self.ICON_EDIT, highlight_color))
+        self.edit_profile_button.setIcon(create_colored_icon(ICON_EDIT, QColor("#cbd5e1"), icon_size))
         self.edit_profile_button.clicked.connect(self.edit_profile)
+
         self.remove_profile_button = QPushButton()
         self.remove_profile_button.setToolTip(self.translator.translate("remove_profile_tooltip"))
-        self.remove_profile_button.setIcon(self._create_colored_icon(self.ICON_REMOVE, highlight_color))
+        self.remove_profile_button.setIcon(create_colored_icon(ICON_REMOVE, QColor("#ef4444"), icon_size))
         self.remove_profile_button.clicked.connect(self.remove_profile)
-        for btn in [self.add_profile_button, self.edit_profile_button, self.remove_profile_button, self.add_all_profiles_button]:
+
+        for btn in [self.add_profile_button, self.add_all_profiles_button, self.edit_profile_button, self.remove_profile_button]:
             btn.setFixedSize(button_size, button_size)
-            btn.setIconSize(QSize(icon_size, icon_size))
             btn.setStyleSheet(button_stylesheet)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        left_layout.addWidget(self.category_buttons_widget)
-        left_layout.addWidget(self.profile_list_stack)
-        buttons_layout = QHBoxLayout()
-        buttons_layout.addStretch()
-        buttons_layout.addWidget(self.add_profile_button)
-        buttons_layout.addWidget(self.add_all_profiles_button)
-        buttons_layout.addWidget(self.edit_profile_button)
-        buttons_layout.addWidget(self.remove_profile_button)
-        buttons_layout.addStretch()
-        left_layout.addLayout(buttons_layout)
-        self.right_panel = QStackedWidget()
-        self.layout.addWidget(left_panel)
-        self.layout.addWidget(self.right_panel)
+            profile_actions_layout.addWidget(btn)
+
+        left_pane_layout.addLayout(profile_actions_layout)
+        manager_layout.addWidget(left_pane)
+
+        # Right pane (Active Mods Grid Layout)
+        self.right_pane = QWidget()
+        self.mods_right_panel_layout = QVBoxLayout(self.right_pane)
+        self.mods_right_panel_layout.setContentsMargins(20, 20, 20, 20)
+        self.mods_right_panel_layout.setSpacing(15)
+        manager_layout.addWidget(self.right_pane)
+
+        self.workspace.addWidget(self.manager_widget)
+
+        # 2. Mod Browser Container (DownloadTab loaded dynamically)
+        self.browser_container = QWidget()
+        self.browser_layout = QVBoxLayout(self.browser_container)
+        self.browser_layout.setContentsMargins(0, 0, 0, 0)
+        self.workspace.addWidget(self.browser_container)
+
+        # 3. Settings Tab Container
+        self.settings_container = QWidget()
+        self.settings_layout = QVBoxLayout(self.settings_container)
+        self.settings_layout.setContentsMargins(0, 0, 0, 0)
+        self.workspace.addWidget(self.settings_container)
+
+        # 4. Info Tab Container
+        self.info_container = QWidget()
+        self.info_layout = QVBoxLayout(self.info_container)
+        self.info_layout.setContentsMargins(0, 0, 0, 0)
+        self.workspace.addWidget(self.info_container)
+
+        # Select Mod Manager by default
+        self.nav_buttons["manager"].setChecked(True)
+        self.workspace.setCurrentIndex(0)
 
     def dragEnterEvent(self, event):
-        if self.profile_list_stack.currentWidget() and self.profile_list_stack.currentWidget().currentItem():
+        if self.profile_list and self.profile_list.currentItem():
             if event.mimeData().hasUrls():
                 event.acceptProposedAction()
                 return
         event.ignore()
 
     def dropEvent(self, event):
-        list_widget = self.profile_list_stack.currentWidget()
+        list_widget = self.profile_list
         current_item = list_widget.currentItem()
         if not current_item:
             event.ignore()
@@ -598,20 +804,7 @@ class ModManager(QMainWindow):
         QMessageBox.critical(self, self.translator.translate("title_error"), self.translator.translate("msg_invalid_xxmi_path"))
         sys.exit()
     
-    def on_game_button_clicked(self, button):
-        game_name = button.property("game_name")
-        if game_name and game_name != self.current_game: self.on_game_changed(game_name)
-    
-    def on_game_changed(self, game_name):
-        self.current_game = game_name; self.setup_global_structure(game_name); self.update_category_ui(game_name)
 
-    def on_category_button_clicked(self, button):
-        category_key = button.property("category_key")
-        if category_key == self.current_category: return
-        self.current_category = category_key
-        list_widget = self.category_widgets[category_key]['list']
-        self.profile_list_stack.setCurrentWidget(list_widget)
-        self.update_profile_list()
 
     def edit_direct_mod_info(self, profile_name, mod_info):
         dialog = ModInfoDialog(mod_info, self)
@@ -634,74 +827,47 @@ class ModManager(QMainWindow):
             self.update_direct_mods_list_cards(profile_name)
 
     def update_category_ui(self, game_name):
-        previously_selected_key = self.current_category
-        for button in self.category_button_group.buttons():
-            self.category_button_group.removeButton(button)
-            button.deleteLater()
-        while self.profile_list_stack.count() > 0:
-            widget = self.profile_list_stack.widget(0)
-            self.profile_list_stack.removeWidget(widget)
-            widget.deleteLater()
         self.category_widgets.clear()
-        highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
-        luminance = 0.2126 * highlight_color.redF() + 0.7152 * highlight_color.greenF() + 0.0722 * highlight_color.blueF()
-        text_color_on_highlight = "#000000" if luminance > 0.5 else "#FFFFFF"
-        category_button_style = f"""
-            QPushButton {{ background-color: transparent; color: {highlight_color.darker(120).name()}; border-radius: 8px; padding: 6px 16px; font-size: 10pt; outline: none; font-weight: bold; }}
-            QPushButton:hover {{ border: 2px solid {highlight_color.name()}; }}
-            QPushButton:checked {{ background-color: {highlight_color.name()}; color: {text_color_on_highlight}; border-color: {highlight_color.name()}; font-weight: bold; }}
-        """
         categories = self.game_data[game_name]["categories"]
-        button_to_select = None
         for original_name, data in categories.items():
-            translated_name = self.translator.translate(data['t_key'])
-            button = QPushButton(translated_name)
-            button.setProperty("category_key", original_name)
-            button.setCheckable(True)
-            button.setFixedHeight(35)
-            button.setStyleSheet(category_button_style)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            if original_name == previously_selected_key:
-                button_to_select = button
-            self.category_buttons_layout.addWidget(button)
-            self.category_button_group.addButton(button)
-            list_widget = QListWidget()
-            list_widget.setSpacing(15); list_widget.setViewMode(QListView.ViewMode.IconMode); list_widget.setMovement(QListView.Movement.Static)
-            list_widget.setResizeMode(QListView.ResizeMode.Adjust); list_widget.setUniformItemSizes(True); list_widget.currentItemChanged.connect(self.display_profile_mods)
-            self.profile_list_stack.addWidget(list_widget)
-            self.category_widgets[original_name] = {"list": list_widget, "type": data["type"]} 
+            self.category_widgets[original_name] = {"list": self.profile_list, "type": data["type"]}
         self.current_category = None
-        if not button_to_select and self.category_button_group.buttons():
-            button_to_select = self.category_button_group.buttons()[0]
-        if button_to_select:
-            button_to_select.setChecked(True)
-            self.on_category_button_clicked(button_to_select)
-
+        # Select "Personajes" by default
+        if "Personajes" in categories:
+            self.cat_char_btn.setChecked(True)
+            self.cat_misc_btn.setChecked(False)
+            self.on_category_changed("Personajes")
+        else:
+            first = list(categories.keys())[0]
+            self.on_category_changed(first)
     def update_profile_list(self, select_profile_name=None):
         if not self.current_game or not self.current_category: return
-        list_widget = self.category_widgets[self.current_category]['list']
+        list_widget = self.profile_list
         list_widget.blockSignals(True)
         name_to_select = select_profile_name
         if not name_to_select and list_widget.currentItem():
             name_to_select = list_widget.currentItem().data(Qt.ItemDataRole.UserRole)
         list_widget.clear()
-        while self.right_panel.count() > 0:
-            widget = self.right_panel.widget(0)
-            self.right_panel.removeWidget(widget)
-            widget.deleteLater()
+        
+        # Clear right mods panel
+        while self.mods_right_panel_layout.count() > 0:
+            child = self.mods_right_panel_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+                
         game_profiles = self.profiles.setdefault(self.current_game, {})
         category_profiles = game_profiles.setdefault(self.current_category, {})
-        category_type = self.category_widgets[self.current_category]['type']
+        
         sorted_profiles = sorted(category_profiles.items())
         item_to_select = None
         for name, profile_data in sorted_profiles:
             icon_path = profile_data.get('icon') or self.default_icon_path
             if not (icon_path and os.path.exists(icon_path)):
                 icon_path = self.default_icon_path
-            profile_widget = ProfileItemWidget(icon_path, name)
+            profile_widget = ProfileItemWidgetV2(icon_path, name)
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, name) 
-            item.setSizeHint(QSize(92, 120)) 
+            item.setSizeHint(QSize(250, 50)) 
             list_widget.addItem(item)
             list_widget.setItemWidget(item, profile_widget)
             if name == name_to_select:
@@ -713,7 +879,6 @@ class ModManager(QMainWindow):
             list_widget.setCurrentRow(0)
         else:
             self.display_profile_mods(None)
-
     def fetch_gamebanana_data(self, category_id):
         if not requests:
             self.show_message(self.translator.translate("title_error"), self.translator.translate("msg_requests_required"), "critical")
@@ -859,7 +1024,7 @@ class ModManager(QMainWindow):
             QApplication.restoreOverrideCursor()
 
     def edit_profile(self):
-        list_widget = self.profile_list_stack.currentWidget()
+        list_widget = self.profile_list
         current_item = list_widget.currentItem()
         if not list_widget or not current_item:
             self.show_message(self.translator.translate("title_no_selection"), self.translator.translate("msg_select_profile_to_edit"))
@@ -1123,34 +1288,17 @@ class ModManager(QMainWindow):
             return False
         
     def focus_on_profile(self, game_name, category_key, profile_name):
-
         print(f"Enfocando UI en: {game_name} -> {category_key} -> {profile_name}")
-
-        game_button_to_select = next((b for b in self.game_button_group.buttons() if b.property("game_name") == game_name), None)
-        if not game_button_to_select:
-            print(f"Error de enfoque: No se encontró el botón para el juego '{game_name}'.")
-            return
-        if not game_button_to_select.isChecked():
-            game_button_to_select.setChecked(True)
-
-        def force_correct_category_and_profiles():
-            category_button_to_select = next((b for b in self.category_button_group.buttons() if b.property("category_key") == category_key), None)
-            if not category_button_to_select:
-                print(f"Error de enfoque: No se encontró el botón para la categoría '{category_key}'.")
-                return
+        if game_name in self.game_sidebar.game_buttons:
+            for g, btn in self.game_sidebar.game_buttons.items():
+                btn.setChecked(g == game_name)
+            self.on_game_changed(game_name)
             
-            self.current_category = category_key
-
-            category_button_to_select.blockSignals(True)
-            category_button_to_select.setChecked(True)
-            category_button_to_select.blockSignals(False)
-
-            correct_list_widget = self.category_widgets[category_key]['list']
-            self.profile_list_stack.setCurrentWidget(correct_list_widget)
-
-            self.update_profile_list(select_profile_name=profile_name)
-
-        QTimer.singleShot(50, force_correct_category_and_profiles)
+            def force_correct_category_and_profiles():
+                self.on_category_changed(category_key)
+                self.update_profile_list(select_profile_name=profile_name)
+                
+            QTimer.singleShot(50, force_correct_category_and_profiles)
 
     def _rewrite_ini_file(self, ini_path, slot_id, character_folder_name, mod_folder_name):
         self.migoto_config.rewrite_ini_file(
@@ -1162,7 +1310,7 @@ class ModManager(QMainWindow):
         )
             
     def remove_profile(self):
-        list_widget = self.profile_list_stack.currentWidget(); current_item = list_widget.currentItem()
+        list_widget = self.profile_list; current_item = list_widget.currentItem()
         if not list_widget or not current_item: return
         name = current_item.data(Qt.ItemDataRole.UserRole)
         if not name: return
@@ -1212,76 +1360,66 @@ class ModManager(QMainWindow):
             i += 1
         return i
 
-    def display_profile_mods(self, current_item):
-        list_widget = self.profile_list_stack.currentWidget()
-        if not list_widget: return
-
-        for i in range(list_widget.count()):
-            item = list_widget.item(i)
-            widget = list_widget.itemWidget(item)
-            if widget:
-                widget.set_selected(item == current_item)
-
-        while self.right_panel.count() > 0:
-            widget = self.right_panel.widget(0)
-            self.right_panel.removeWidget(widget)
-            widget.deleteLater()
-
-        if not current_item:
+    def display_profile_mods(self, item):
+        # Clear right panel mods
+        while self.mods_right_panel_layout.count() > 0:
+            child = self.mods_right_panel_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+                
+        if not item:
+            no_profile_widget = QWidget()
+            no_profile_layout = QVBoxLayout(no_profile_widget)
+            no_profile_label = QLabel(self.translator.translate("msg_select_profile"))
+            no_profile_label.setStyleSheet("font-size: 16px; font-weight: bold; color: #94a3b8;")
+            no_profile_layout.addWidget(no_profile_label, alignment=Qt.AlignmentFlag.AlignCenter)
+            self.mods_right_panel_layout.addWidget(no_profile_widget)
             return
 
-        profile_name = current_item.data(Qt.ItemDataRole.UserRole)
-        if not profile_name:
-            return
-        
-        main_tabs = QTabWidget()
-        main_tabs.setMovable(True)
-
-        highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
-        luminance = 0.2126 * highlight_color.redF() + 0.7152 * highlight_color.greenF() + 0.0722 * highlight_color.blueF()
-        text_color_on_highlight = "#000000" if luminance > 0.5 else "#FFFFFF"
-        
-        tab_stylesheet = f"""
-            QTabWidget::pane {{ border: 1px solid {highlight_color.name()}; border-radius: 8px; }}
-            QTabWidget::tab-bar {{ alignment: left; bottom: -1px; outline: none; }}
-            QTabBar::tab {{
-                background-color: transparent; border: 1px solid #d0d0d0;
-                border-bottom-color: {highlight_color.name()}; padding: 8px 20px;
-                border-top-left-radius: 8px; border-top-right-radius: 8px;
-                color: #555555; margin-left: 5px; font-weight: bold;
-                outline: none;
-            }}
-            QTabBar::tab:!selected:hover {{ background-color: rgba({highlight_color.red()}, {highlight_color.green()}, {highlight_color.blue()}, 40); }}
-            QTabBar::tab:selected {{
-                background-color: {highlight_color.name()}; color: {text_color_on_highlight};
-                border-color: {highlight_color.name()}; border-bottom-color: {highlight_color.name()};
-                font-weight: bold;
-            }}
-        """
-        main_tabs.setStyleSheet(tab_stylesheet)
-        self.right_panel.addWidget(main_tabs)
-        profile_mods_widget = QWidget()
-        self.setup_profile_mods_tab(profile_mods_widget, profile_name)
-        main_tabs.addTab(profile_mods_widget, self.translator.translate("profile_mods_tab")) 
-        main_tabs.currentChanged.connect(self._reposition_floating_buttons)
+        profile_name = item.data(Qt.ItemDataRole.UserRole)
         profile_data = self.profiles[self.current_game][self.current_category].get(profile_name, {})
         category_data = self.game_data[self.current_game]['categories'][self.current_category]
-        api_category_id = profile_data.get('category_id') or category_data.get('api_id')
+        api_category_id = profile_data.get('category_id') or category_data.get('api_id') or category_data.get('id')
         
-        if api_category_id:
-            try:
-                from lib.download_tab import DownloadTab
-                download_widget = DownloadTab(profile_name, api_category_id, self)
-                main_tabs.addTab(download_widget, self.translator.translate("download_tab")) 
-            except ImportError:
-                print("Advertencia: No se pudo cargar el módulo download_tab.py")
-        try:
-            from lib.settings_tab import SettingsTab
-            from lib.info_tab import InfoTab
-            main_tabs.addTab(SettingsTab(profile_name, self), self.translator.translate("settings_tab")) 
-            main_tabs.addTab(InfoTab(profile_name, self), self.translator.translate("info_tab"))       
-        except ImportError:
-            print("Advertencia: No se pudieron cargar los módulos de pestañas adicionales.")
+        # Header Layout
+        header_widget = QWidget()
+        header_layout = QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(0, 0, 0, 10)
+        
+        title_label = QLabel(f"Active Mods for: {profile_name}")
+        title_label.setStyleSheet("font-size: 15pt; font-weight: 800; color: #ffffff;")
+        header_layout.addWidget(title_label)
+        
+        header_layout.addStretch()
+        
+        # Browse GameBanana button
+        browse_btn = QPushButton("Browse GameBanana")
+        browse_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        browse_btn.setFixedHeight(35)
+        browse_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #27272a;
+                color: #ffffff;
+                border: 1px solid #4b5563;
+                border-radius: 6px;
+                padding: 0px 15px;
+                font-weight: bold;
+                outline: none;
+            }
+            QPushButton:hover {
+                background-color: #3f3f46;
+                border-color: #cbd5e1;
+            }
+        """)
+        browse_btn.clicked.connect(lambda: self.open_browser_for_profile(profile_name, api_category_id))
+        header_layout.addWidget(browse_btn)
+        
+        self.mods_right_panel_layout.addWidget(header_widget)
+        
+        # Active profile mods layout
+        profile_mods_widget = QWidget()
+        self.setup_profile_mods_tab(profile_mods_widget, profile_name)
+        self.mods_right_panel_layout.addWidget(profile_mods_widget)
 
     def setup_direct_management_ui_cards(self, profile_name):
         highlight_color = self.palette().color(QPalette.ColorRole.Highlight)
@@ -1346,13 +1484,13 @@ class ModManager(QMainWindow):
                 "profile_url": mod_info.get("profile_url") 
             }
             item.setData(Qt.ItemDataRole.UserRole, mod_info) 
-            card = ModCardWidget(mod_data_for_card, self)
-            card.set_active(mod_info.get("active", False))
+            card = V2ModCard(mod_data_for_card, is_active=mod_info.get("active", False), is_api=False, parent=self)
+            card.clicked.connect(lambda p=profile_name, it=item: self.on_direct_mod_clicked(p, it))
             card.delete_requested.connect(lambda mod=mod_info: self.remove_direct_mod(profile_name, mod))
             card.edit_requested.connect(lambda mod=mod_info: self.edit_direct_mod_info(profile_name, mod))
             card.url_requested.connect(self.open_mod_url)
             card.update_requested.connect(lambda mod=mod_info: self.update_mod(profile_name, mod))
-            item.setSizeHint(card.sizeHint())
+            item.setSizeHint(QSize(280, 220))
             self.mods_list_widget.addItem(item)
             self.mods_list_widget.setItemWidget(item, card)
         self.mods_list_widget.blockSignals(False)
@@ -1545,24 +1683,27 @@ class ModManager(QMainWindow):
         self.mods_list_widget.clear()
         profile = self.profiles[self.current_game][self.current_category].get(profile_name, {})
         active_mod_path = profile.get("active_mod")
+        # System default card
         item_none = QListWidgetItem()
-        item_none.setData(Qt.ItemDataRole.UserRole, {"path": None, "slot_id": 0})
-        card_none = NoneModCardWidget(self)
-        card_none.set_active(not active_mod_path)
-        item_none.setSizeHint(QSize(232, 220)) 
+        none_info = {"name": "None (Deactivated)", "creator": "System Default", "path": None, "slot_id": 0}
+        item_none.setData(Qt.ItemDataRole.UserRole, none_info)
+        card_none = V2ModCard(none_info, is_active=not active_mod_path, is_api=False, parent=self)
+        card_none.clicked.connect(lambda p=profile_name, it=item_none: self.on_managed_mod_clicked(p, it))
+        item_none.setSizeHint(QSize(280, 220))
         self.mods_list_widget.addItem(item_none)
         self.mods_list_widget.setItemWidget(item_none, card_none)
+
         sorted_mods = sorted(profile.get("mods", []), key=lambda m: m.get('display_name', m.get('name', '')).lower())
         for mod_info in sorted_mods:
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, mod_info)
-            card = ModCardWidget(mod_info, self)
-            card.set_active(active_mod_path == mod_info.get("path"))
+            card = V2ModCard(mod_info, is_active=(active_mod_path == mod_info.get("path")), is_api=False, parent=self)
+            card.clicked.connect(lambda p=profile_name, it=item: self.on_managed_mod_clicked(p, it))
             card.delete_requested.connect(lambda mod=mod_info: self.remove_managed_mod(profile_name, mod))
             card.edit_requested.connect(lambda mod=mod_info: self.edit_managed_mod_info(profile_name, mod))
             card.url_requested.connect(self.open_mod_url)
             card.update_requested.connect(lambda mod=mod_info: self.update_mod(profile_name, mod))
-            item.setSizeHint(QSize(232, 220))
+            item.setSizeHint(QSize(280, 220))
             self.mods_list_widget.addItem(item)
             self.mods_list_widget.setItemWidget(item, card)
         self.mods_list_widget.blockSignals(False)
@@ -2405,9 +2546,9 @@ class ModManager(QMainWindow):
             
             self.save_profiles()
             
-            if (self.profile_list_stack.currentWidget() and 
-                self.profile_list_stack.currentWidget().currentItem() and 
-                self.profile_list_stack.currentWidget().currentItem().data(Qt.ItemDataRole.UserRole) == profile_name):
+            if (self.profile_list and 
+                self.profile_list.currentItem() and 
+                self.profile_list.currentItem().data(Qt.ItemDataRole.UserRole) == profile_name):
                 if category_type == 'direct_management':
                     self.update_direct_mods_list_cards(profile_name)
                 else:
@@ -2492,8 +2633,8 @@ class ModManager(QMainWindow):
         
         if (self.current_game == game and
             self.current_category == category and
-            self.profile_list_stack.currentWidget().currentItem() and
-            self.profile_list_stack.currentWidget().currentItem().data(Qt.ItemDataRole.UserRole) == profile_name):
+            self.profile_list.currentItem() and
+            self.profile_list.currentItem().data(Qt.ItemDataRole.UserRole) == profile_name):
             print("La vista actual coincide. Refrescando la lista de mods...")
             category_type = self.category_widgets[self.current_category]['type']
             if category_type == 'direct_management':
@@ -2607,6 +2748,166 @@ class ModManager(QMainWindow):
             print("Hilo detenido.")
         self.is_quitting = True
         self.close() 
+
+
+    def on_category_changed(self, category_key):
+        if category_key == "Personajes":
+            self.cat_char_btn.setChecked(True)
+            self.cat_misc_btn.setChecked(False)
+        else:
+            self.cat_char_btn.setChecked(False)
+            self.cat_misc_btn.setChecked(True)
+            
+        # Map our V2 categories to MIMM's internal categories
+        # WW has Personajes and Otros
+        # GI has Personajes, Armas, Otros
+        # HSR has Personajes, Armas, Otros
+        # ZZZ has Personajes, Bangboos, Otros
+        
+        categories = self.game_data[self.current_game]["categories"]
+        if category_key not in categories:
+            # Fallback to whatever category exists
+            actual_key = next((k for k in categories if k == "Otros" or k != "Personajes"), list(categories.keys())[0])
+            self.current_category = actual_key
+        else:
+            self.current_category = category_key
+            
+        self.update_profile_list()
+
+    def on_game_changed(self, game_name):
+        self.current_game = game_name
+        self.game_title_label.setText(game_name)
+        self.setup_global_structure(game_name)
+        
+        # Save last game in config
+        self.config["last_game"] = game_name
+        self.save_config()
+        
+        # Sync the segmented control visibility and translation
+        categories = self.game_data[game_name]["categories"]
+        if "Personajes" in categories:
+            self.cat_char_btn.show()
+        else:
+            self.cat_char_btn.hide()
+            
+        # Select first category
+        self.update_category_ui(game_name)
+        
+        # If browser tab is active, reload it for the new game
+        if self.workspace.currentIndex() == 1:
+            self.open_browser_for_all()
+
+    def on_nav_clicked(self):
+        sender = self.sender()
+        active_tab_id = None
+        for tab_id, btn in self.nav_buttons.items():
+            if btn == sender:
+                btn.setChecked(True)
+                active_tab_id = tab_id
+            else:
+                btn.setChecked(False)
+                
+        # Switch workspace
+        if active_tab_id == "manager":
+            self.workspace.setCurrentIndex(0)
+        elif active_tab_id == "browser":
+            self.open_browser_for_all()
+            self.workspace.setCurrentIndex(1)
+            
+        elif active_tab_id == "settings":
+            # Load SettingsTab dynamically
+            while self.settings_layout.count() > 0:
+                child = self.settings_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+            list_widget = self.profile_list
+            current_item = list_widget.currentItem()
+            profile_name = current_item.data(Qt.ItemDataRole.UserRole) if current_item else ""
+            try:
+                from lib.settings_tab import SettingsTab
+                settings_widget = SettingsTab(profile_name, self)
+                self.settings_layout.addWidget(settings_widget)
+            except Exception as e:
+                print(f"Error loading SettingsTab: {e}")
+            self.workspace.setCurrentIndex(2)
+            
+        elif active_tab_id == "info":
+            # Load InfoTab dynamically
+            while self.info_layout.count() > 0:
+                child = self.info_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+            list_widget = self.profile_list
+            current_item = list_widget.currentItem()
+            profile_name = current_item.data(Qt.ItemDataRole.UserRole) if current_item else ""
+            try:
+                from lib.info_tab import InfoTab
+                info_widget = InfoTab(profile_name, self)
+                self.info_layout.addWidget(info_widget)
+            except Exception as e:
+                print(f"Error loading InfoTab: {e}")
+            self.workspace.setCurrentIndex(3)
+
+    def launch_game(self):
+        # Execute XXMI launcher
+        # We find the executable based on game folder name
+        game_folder = self.game_data[self.current_game]["folder"]
+        launcher_name = f"{game_folder} Launcher.exe"
+        launcher_path = os.path.join(self.xxmi_path, game_folder, launcher_name)
+        
+        # Also check general 3DMigoto Loader
+        migoto_loader = os.path.join(self.xxmi_path, game_folder, "3DMigoto Loader.exe")
+        
+        executable = launcher_path if os.path.exists(launcher_path) else migoto_loader
+        
+        if os.path.exists(executable):
+            import subprocess
+            try:
+                subprocess.Popen(executable, cwd=os.path.dirname(executable))
+                print(f"Launched loader: {executable}")
+            except Exception as e:
+                QMessageBox.critical(self, "Launch Error", f"Failed to launch XXMI loader: {e}")
+        else:
+            QMessageBox.critical(self, "Launcher Not Found", f"Could not find loader at:\n{executable}")
+
+    def filter_profile_list(self, text):
+        # Search filter profiles
+        for i in range(self.profile_list.count()):
+            item = self.profile_list.item(i)
+            profile_name = item.data(Qt.ItemDataRole.UserRole)
+            item.setHidden(text.lower() not in profile_name.lower())
+
+    def open_browser_for_all(self):
+        while self.browser_layout.count() > 0:
+            child = self.browser_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+        try:
+            from lib.download_tab import DownloadTab
+            download_widget = DownloadTab(None, "all", self)
+            self.browser_layout.addWidget(download_widget)
+        except Exception as e:
+            print(f"Error loading DownloadTab: {e}")
+
+    def open_browser_for_profile(self, profile_name, api_category_id):
+        # Focus on the browser tab button visually
+        for tab_id, btn in self.nav_buttons.items():
+            btn.setChecked(tab_id == "browser")
+            
+        # Clear old browser tab
+        while self.browser_layout.count() > 0:
+            child = self.browser_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+                
+        try:
+            from lib.download_tab import DownloadTab
+            download_widget = DownloadTab(profile_name, api_category_id, self)
+            self.browser_layout.addWidget(download_widget)
+        except Exception as e:
+            print(f"Error loading DownloadTab: {e}")
+            
+        self.workspace.setCurrentIndex(1)
 
     def closeEvent(self, event):
         if self.is_quitting:
